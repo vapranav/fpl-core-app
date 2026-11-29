@@ -32,6 +32,7 @@ FILES = {
         "1001,1,John,Striker,Striker,10,Forward\n"
         "1002,2,Jane,Playmaker,Playmaker,10,Midfielder\n"
         "1003,3,Bob,Wall,Wall,20,Defender\n"
+        "1004,4,New,Ace,Ace,20,Forward\n"
     ),
     # cumulative snapshot history; last row duplicates (id=1, gw=2) - the
     # loader must keep the last occurrence (total_points 99)
@@ -43,6 +44,7 @@ FILES = {
         "2,2,5,3,6.0,3.5,0.2,0.1,990,2.5,11.0\n"
         "3,1,4,4,4.5,4.0,0.0,0.02,90,4.0,5.0\n"
         "3,2,4,0,4.5,2.0,0.0,0.03,990,2.0,5.0\n"
+        "4,2,3,3,9.0,6.0,0.9,0.4,990,1.5,1.0\n"
         "1,2,99,6,9.5,6.0,,0.2,990,5.5,26.0\n"
     ),
     "data/2099-2000/gameweek_summaries.csv": (
