@@ -134,6 +134,8 @@ PLAYER_STATS_FLOATS = [
     "saves",
     "defensive_contribution",
     "defensive_contribution_per_90",
+    "penalties_order",
+    "corners_and_indirect_freekicks_order",
     "clearances_blocks_interceptions",
     "recoveries",
     "tackles",

@@ -373,9 +373,17 @@ def test_similar_players(client):
     assert ace["now_cost"] == 9.0
     assert ace["ppm"] == 0.3  # 3 points / £9.0m
     assert ace["points_per_game"] == 1.5
+    # v2 components: xGI/90 = 1.3/990*90, corner duty, 1-of-2 GWs started
+    assert ace["xgi_per_90"] == 0.12
+    assert ace["set_pieces"] == "corners"
+    assert ace["starts_share"] == 0.5
     # team 20 faces team 10 (Elo 1900.5) x3; league avg 1825.4 -> negative ease
     assert ace["fixture_ease"] == -0.75
-    assert ace["score"] == round(1.5 + 0.3 - 0.75, 2)
+    # 2*0.12 + 1.5 + 0.5*6 - 0.75 + 0.5 + 2*0.5 = 5.49; value = 5.49 / 9
+    assert ace["score"] == 5.49
+    assert ace["value"] == 0.61
+    # penalty taker on the base player is reported for comparison context
+    assert data["player"]["web_name"] == "Striker"
 
 
 def test_similar_players_excludes_other_positions(client):

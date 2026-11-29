@@ -202,8 +202,8 @@ export default async function PlayerPage({
             Similar players
           </h2>
           <p className="text-muted mb-3 text-xs">
-            Same position, within £1.0m — ranked by value (PPG + points per £m)
-            and fixture ease
+            Same position, within £1.0m — Value = (2·xGI/90 + PPG + ½·form +
+            ease + set pieces + starts) ÷ price
           </p>
           <div className="border-border bg-surface overflow-x-auto rounded-lg border">
             <table className="w-full text-sm tabular-nums">
@@ -212,12 +212,13 @@ export default async function PlayerPage({
                   {[
                     "Player",
                     "Price",
-                    "Pts",
+                    "xGI/90",
                     "PPG",
-                    "Per £m",
                     "Form",
                     "Ease",
+                    "SP",
                     "Score",
+                    "Value",
                   ].map((h) => (
                     <th key={h} className="px-3 py-2 font-medium">
                       {h}
@@ -261,13 +262,10 @@ export default async function PlayerPage({
                       £{c.now_cost.toFixed(1)}m
                     </td>
                     <td className="px-3 py-1.5 text-right">
-                      {fmt(c.total_points, 0)}
+                      {c.xgi_per_90.toFixed(2)}
                     </td>
                     <td className="px-3 py-1.5 text-right">
                       {fmt(c.points_per_game)}
-                    </td>
-                    <td className="px-3 py-1.5 text-right">
-                      {c.ppm.toFixed(1)}
                     </td>
                     <td className="px-3 py-1.5 text-right">{fmt(c.form)}</td>
                     <td
@@ -283,8 +281,18 @@ export default async function PlayerPage({
                         ? "–"
                         : `${c.fixture_ease > 0 ? "+" : ""}${c.fixture_ease.toFixed(2)}`}
                     </td>
-                    <td className="text-accent px-3 py-1.5 text-right font-semibold">
+                    <td className="text-muted px-3 py-1.5 text-right">
+                      {c.set_pieces === "penalties"
+                        ? "PEN"
+                        : c.set_pieces === "corners"
+                          ? "COR"
+                          : "–"}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
                       {c.score.toFixed(2)}
+                    </td>
+                    <td className="text-accent px-3 py-1.5 text-right font-semibold">
+                      {c.value.toFixed(2)}
                     </td>
                   </tr>
                 ))}

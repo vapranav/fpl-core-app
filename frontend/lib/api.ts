@@ -189,8 +189,13 @@ export interface SimilarPlayer {
   points_per_game: number | null;
   form: number | null;
   ppm: number;
+  xgi_per_90: number;
+  set_pieces: "penalties" | "corners" | null;
+  starts_share: number;
+  defcon_per_90: number | null;
   fixture_ease: number | null;
   score: number;
+  value: number;
 }
 
 export function getSimilarPlayers(
