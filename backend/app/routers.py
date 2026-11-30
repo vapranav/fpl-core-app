@@ -1363,6 +1363,173 @@ def compare_players(
 
 
 # ---------------------------------------------------------------------------
+# Similar players ("cheaper twins")
+# ---------------------------------------------------------------------------
+
+
+def _current_elos(db: Session, season: str) -> dict[int, float]:
+    """Elo per team from their most recent finished match (teams.elo and
+    future-fixture elos are NULL this season)."""
+    elos: dict[int, float] = {}
+    for m in db.scalars(
+        select(Match)
+        .where(Match.season == season, Match.finished)
+        .order_by(Match.kickoff_time.desc())
+    ).all():
+        if m.home_team is not None and m.home_team_elo is not None:
+            elos.setdefault(int(m.home_team), m.home_team_elo)
+        if m.away_team is not None and m.away_team_elo is not None:
+            elos.setdefault(int(m.away_team), m.away_team_elo)
+    return elos
+
+
+def _upcoming_pl_by_team(db: Session, season: str) -> dict[int, list[Fixture]]:
+    by_team: dict[int, list[Fixture]] = {}
+    for f in db.scalars(
+        select(Fixture)
+        .where(
+            Fixture.season == season,
+            Fixture.finished == False,  # noqa: E712
+            Fixture.match_id.like("%prem%"),
+        )
+        .order_by(Fixture.kickoff_time)
+    ).all():
+        for code in (f.home_team, f.away_team):
+            if code is not None:
+                by_team.setdefault(int(code), []).append(f)
+    return by_team
+
+
+@api.get("/players/{player_id}/similar")
+def similar_players(
+    player_id: int,
+    season: str | None = None,
+    limit: int = Query(5, ge=1, le=20),
+    db: Session = Depends(get_db),
+):
+    """Same position, price within £1.0m, ranked by value for money.
+
+    v2 score = 2*xGI/90 + PPG + 0.5*form + fixture_ease
+             + set-piece bonus (1.0 pens / 0.5 corners)
+             + 0.3*DefCon/90 (DEF/MID) + 2*starts-share.
+    Candidates are ranked by value = score / price."""
+    season = _season(db, season)
+    gw = _latest_gw(db, season)
+    player = db.get(Player, (season, player_id))
+    if player is None:
+        raise HTTPException(404, "player not found")
+    base = db.get(PlayerStats, (season, player_id, gw))
+    price = (base.now_cost if base else None) or 0.0
+
+    elos = _current_elos(db, season)
+    avg_elo = sum(elos.values()) / len(elos) if elos else 1800.0
+    fixtures = _upcoming_pl_by_team(db, season)
+    team_names = dict(db.execute(select(Team.code, Team.name).where(Team.season == season)).all())
+
+    def fixture_ease(team_code: int) -> float | None:
+        opp_elos = []
+        for f in fixtures.get(team_code, [])[:3]:
+            home = int(f.home_team) == team_code if f.home_team is not None else False
+            opp = f.away_team if home else f.home_team
+            if opp is not None and int(opp) in elos:
+                opp_elos.append(elos[int(opp)])
+        if not opp_elos:
+            return None
+        return round((avg_elo - sum(opp_elos) / len(opp_elos)) / 100, 2)
+
+    rows = db.execute(
+        select(Player, PlayerStats)
+        .join(
+            PlayerStats,
+            (PlayerStats.season == Player.season)
+            & (PlayerStats.id == Player.player_id)
+            & (PlayerStats.gw == gw),
+        )
+        .where(
+            Player.season == season,
+            Player.position == player.position,
+            Player.player_id != player_id,
+            func.coalesce(PlayerStats.minutes, 0) >= 270,
+            PlayerStats.now_cost.between(price - 1.0, price + 1.0),
+        )
+    ).all()
+
+    candidates = []
+    for p, st in rows:
+        cost = st.now_cost or 0
+        ppm = round((st.total_points or 0) / cost, 1) if cost else 0.0
+        ease = fixture_ease(p.team_code)
+        minutes = st.minutes or 0
+        xgi90 = (
+            round(((st.expected_goals or 0) + (st.expected_assists or 0)) / minutes * 90, 2)
+            if minutes
+            else 0.0
+        )
+        set_pieces = (
+            "penalties"
+            if st.penalties_order == 1
+            else "corners"
+            if st.corners_and_indirect_freekicks_order == 1
+            else None
+        )
+        setpiece_bonus = (
+            1.0 if set_pieces == "penalties" else 0.5 if set_pieces == "corners" else 0.0
+        )
+        starts_share = round(min(1.0, (st.starts or 0) / gw), 2) if gw else 0.0
+        defcon90 = (
+            (st.defensive_contribution_per_90 or 0)
+            if p.position in ("Defender", "Midfielder")
+            else 0.0
+        )
+        score = round(
+            2 * xgi90
+            + (st.points_per_game or 0)
+            + 0.5 * (st.form or 0)
+            + (ease or 0)
+            + setpiece_bonus
+            + starts_share * 2
+            + defcon90 * 0.3,
+            2,
+        )
+        value = round(score / cost, 2) if cost else 0.0
+        candidates.append(
+            {
+                "player_id": p.player_id,
+                "web_name": p.web_name,
+                "team_code": p.team_code,
+                "team_name": team_names.get(p.team_code),
+                "position": p.position,
+                "photo_url": player_photo_url(p.player_code),
+                "now_cost": cost,
+                "total_points": st.total_points,
+                "points_per_game": st.points_per_game,
+                "form": st.form,
+                "ppm": ppm,
+                "xgi_per_90": xgi90,
+                "set_pieces": set_pieces,
+                "starts_share": starts_share,
+                "defcon_per_90": defcon90 or None,
+                "fixture_ease": ease,
+                "score": score,
+                "value": value,
+            }
+        )
+    candidates.sort(key=lambda r: r["value"], reverse=True)
+    return {
+        "season": season,
+        "player": {
+            "player_id": player.player_id,
+            "web_name": player.web_name,
+            "position": player.position,
+            "now_cost": price,
+            "points_per_game": base.points_per_game if base else None,
+            "ppm": round((base.total_points or 0) / price, 1) if base and price else None,
+        },
+        "similar": candidates[:limit],
+    }
+
+
+# ---------------------------------------------------------------------------
 # Admin
 # ---------------------------------------------------------------------------
 

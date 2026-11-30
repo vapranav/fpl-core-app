@@ -177,6 +177,45 @@ export function getPlayerMatches(
   return get(`/api/players/${id}/matches${season ? `?season=${season}` : ""}`);
 }
 
+export interface SimilarPlayer {
+  player_id: number;
+  web_name: string;
+  team_code: number;
+  team_name: string | null;
+  position: string;
+  photo_url: string | null;
+  now_cost: number;
+  total_points: number | null;
+  points_per_game: number | null;
+  form: number | null;
+  ppm: number;
+  xgi_per_90: number;
+  set_pieces: "penalties" | "corners" | null;
+  starts_share: number;
+  defcon_per_90: number | null;
+  fixture_ease: number | null;
+  score: number;
+  value: number;
+}
+
+export function getSimilarPlayers(
+  id: number,
+  season?: string,
+): Promise<{
+  season: string;
+  player: {
+    player_id: number;
+    web_name: string;
+    position: string;
+    now_cost: number;
+    points_per_game: number | null;
+    ppm: number | null;
+  };
+  similar: SimilarPlayer[];
+}> {
+  return get(`/api/players/${id}/similar${season ? `?season=${season}` : ""}`);
+}
+
 // ---- matches ---------------------------------------------------------------
 
 export interface MatchesQuery {
