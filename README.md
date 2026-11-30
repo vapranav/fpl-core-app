@@ -106,7 +106,18 @@ the background.
 | `POST /api/admin/refresh` | force re-ingestion (`X-Admin-Token` when set) |
 | `GET /api/manager/{id}` | FPL manager profile + classic leagues (public FPL API) |
 | `GET /api/manager/{id}/team` | manager picks enriched with our player data |
+| `GET /api/manager/{id}/my-team` | manager squad with formation/pitch view data |
+| `GET /api/manager/{id}/transfer-suggestions` | squad players worth moving on |
 | `GET /api/leagues/{id}/standings?page=` | classic league standings |
+| `GET /api/leagues/{id}/history?limit=&include=` | season points history per league member |
+| `GET /api/leagues/{id}/overlap?entry=&gw=` | squad overlap of a manager vs a league |
+| `GET /api/prices` | FPL price-change predictions + season price history |
+| `GET /api/fdr` | fixture difficulty rating per team per GW |
+| `GET /api/h2h` | head-to-head league data |
+| `GET /api/compare?ids=` | side-by-side player comparison (1–4 players) |
+| `GET /api/players/{id}/similar` | cheaper twins: same position ±£1m, value-ranked |
+| `GET /api/me` | which FPL entry the auth token belongs to |
+| `POST /api/admin/refresh` | force re-ingestion (`X-Admin-Token` when set) |
 | `GET /api/admin/ingestions` | ingestion run log |
 
 ## Configuration (env vars)

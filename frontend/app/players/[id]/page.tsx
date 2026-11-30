@@ -7,6 +7,7 @@ import {
   getPlayer,
   getPlayerGameweeks,
   getPlayerMatches,
+  getSimilarPlayers,
   getTeams,
   type MatchInfo,
   type PlayerMatchRow,
@@ -113,12 +114,13 @@ export default async function PlayerPage({
   const playerId = Number(id);
   if (!Number.isInteger(playerId)) notFound();
 
-  let player, gameweeks, matches, teamsData;
+  let player, gameweeks, matches, similar, teamsData;
   try {
-    [player, gameweeks, matches, teamsData] = await Promise.all([
+    [player, gameweeks, matches, similar, teamsData] = await Promise.all([
       getPlayer(playerId, season),
       getPlayerGameweeks(playerId, season),
       getPlayerMatches(playerId, season),
+      getSimilarPlayers(playerId, season).catch(() => null), // additive: page works pre-deploy
       getTeams(season),
     ]);
   } catch {
@@ -191,6 +193,112 @@ export default async function PlayerPage({
             value={`${fmt(s.expected_goals)} / ${fmt(s.expected_assists)}`}
           />
           <StatCard label="Minutes" value={fmt(s.minutes, 0)} />
+        </section>
+      )}
+
+      {similar && similar.similar.length > 0 && (
+        <section className="mb-8">
+          <h2 className="font-display mb-1 text-lg font-semibold">
+            Similar players
+          </h2>
+          <p className="text-muted mb-3 text-xs">
+            Same position, within £1.0m — Value = (2·xGI/90 + PPG + ½·form +
+            ease + set pieces + starts) ÷ price
+          </p>
+          <div className="border-border bg-surface overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm tabular-nums">
+              <thead className="bg-background text-left">
+                <tr>
+                  {[
+                    "Player",
+                    "Price",
+                    "xGI/90",
+                    "PPG",
+                    "Form",
+                    "Ease",
+                    "SP",
+                    "Score",
+                    "Value",
+                  ].map((h) => (
+                    <th key={h} className="px-3 py-2 font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {similar.similar.map((c) => (
+                  <tr
+                    key={c.player_id}
+                    className="border-border hover:bg-background border-t transition-colors"
+                  >
+                    <td className="px-3 py-1.5">
+                      <div className="flex items-center gap-2">
+                        <PlayerPhoto
+                          src={c.photo_url}
+                          alt={c.web_name}
+                          size={36}
+                        />
+                        <div>
+                          <Link
+                            href={`/players/${c.player_id}`}
+                            className="font-medium hover:underline"
+                          >
+                            {c.web_name}
+                          </Link>
+                          <div className="text-muted flex items-center gap-1 text-xs">
+                            <Image
+                              src={badgeUrl(c.team_code)}
+                              alt=""
+                              width={14}
+                              height={14}
+                            />
+                            {c.team_name}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      £{c.now_cost.toFixed(1)}m
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      {c.xgi_per_90.toFixed(2)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      {fmt(c.points_per_game)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">{fmt(c.form)}</td>
+                    <td
+                      className={`px-3 py-1.5 text-right ${
+                        (c.fixture_ease ?? 0) > 0
+                          ? "text-green-600 dark:text-green-400"
+                          : (c.fixture_ease ?? 0) < 0
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-muted"
+                      }`}
+                    >
+                      {c.fixture_ease === null
+                        ? "–"
+                        : `${c.fixture_ease > 0 ? "+" : ""}${c.fixture_ease.toFixed(2)}`}
+                    </td>
+                    <td className="text-muted px-3 py-1.5 text-right">
+                      {c.set_pieces === "penalties"
+                        ? "PEN"
+                        : c.set_pieces === "corners"
+                          ? "COR"
+                          : "–"}
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      {c.score.toFixed(2)}
+                    </td>
+                    <td className="text-accent px-3 py-1.5 text-right font-semibold">
+                      {c.value.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 

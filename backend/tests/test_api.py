@@ -39,9 +39,9 @@ def test_seasons(client):
 def test_players_defaults_to_latest_season_sorted(client):
     data = client.get("/api/players").json()
     assert data["season"] == "2099-2000"
-    assert data["total"] == 3
+    assert data["total"] == 4
     names = [p["web_name"] for p in data["players"]]
-    assert names == ["Striker", "Playmaker", "Wall"]  # 99 > 5 > 4 at latest GW
+    assert names == ["Striker", "Playmaker", "Wall", "Ace"]  # 99 > 5 > 4 > 3 at latest GW
     striker = data["players"][0]
     assert striker["team_name"] == "Alpha FC"
     assert striker["photo_url"].endswith("/p1001.png")
@@ -54,7 +54,7 @@ def test_players_filters(client):
     assert [p["web_name"] for p in data["players"]] == ["Playmaker"]
 
     data = client.get("/api/players", params={"team_code": 20}).json()
-    assert [p["web_name"] for p in data["players"]] == ["Wall"]
+    assert [p["web_name"] for p in data["players"]] == ["Wall", "Ace"]
 
     data = client.get("/api/players", params={"search": "strik"}).json()
     assert [p["web_name"] for p in data["players"]] == ["Striker"]
@@ -66,8 +66,8 @@ def test_players_filters(client):
 def test_players_pagination(client):
     page1 = client.get("/api/players", params={"limit": 2, "offset": 0}).json()
     page2 = client.get("/api/players", params={"limit": 2, "offset": 2}).json()
-    assert page1["total"] == 3 and len(page1["players"]) == 2
-    assert len(page2["players"]) == 1
+    assert page1["total"] == 4 and len(page1["players"]) == 2
+    assert len(page2["players"]) == 2
 
 
 def test_players_per_90(client):
@@ -212,8 +212,8 @@ def test_gameweeks(client):
 
 def test_differentials_filters_by_ownership(client):
     data = client.get("/api/differentials", params={"season": "2099-2000"}).json()
-    # default ceiling 10%: only Wall (5%) — Striker 26%, Playmaker 11% excluded
-    assert [d["web_name"] for d in data["differentials"]] == ["Wall"]
+    # default ceiling 10%: Wall (5%) and Ace (1%) — Striker 26%, Playmaker 11% excluded
+    assert [d["web_name"] for d in data["differentials"]] == ["Ace", "Wall"]
 
 
 def test_differentials_scoring_order(client):
@@ -221,7 +221,8 @@ def test_differentials_scoring_order(client):
         "/api/differentials", params={"season": "2099-2000", "max_ownership": 30}
     ).json()
     names = [d["web_name"] for d in data["differentials"]]
-    assert names == ["Striker", "Playmaker", "Wall"]
+    # Ace's strong form (6.0) outranks Playmaker despite a shorter history
+    assert names == ["Striker", "Ace", "Playmaker", "Wall"]
     scores = [d["score"] for d in data["differentials"]]
     assert scores == sorted(scores, reverse=True)
 
@@ -373,6 +374,41 @@ def test_cors_origins(client):
         assert r.headers.get("access-control-allow-origin") == origin, origin
     r = client.get("/api/health", headers={"Origin": "https://evil.example.com"})
     assert "access-control-allow-origin" not in r.headers
+
+
+def test_similar_players(client):
+    data = client.get("/api/players/1/similar").json()
+    assert data["player"]["web_name"] == "Striker"
+    assert data["player"]["now_cost"] == 9.5
+    # only Ace qualifies: same position (Forward), £8.5-10.5 window, >=270 min
+    assert len(data["similar"]) == 1
+    ace = data["similar"][0]
+    assert ace["web_name"] == "Ace"
+    assert ace["now_cost"] == 9.0
+    assert ace["ppm"] == 0.3  # 3 points / £9.0m
+    assert ace["points_per_game"] == 1.5
+    # v2 components: xGI/90 = 1.3/990*90, corner duty, 1-of-2 GWs started
+    assert ace["xgi_per_90"] == 0.12
+    assert ace["set_pieces"] == "corners"
+    assert ace["starts_share"] == 0.5
+    # team 20 faces team 10 (Elo 1900.5) x3; league avg 1825.4 -> negative ease
+    assert ace["fixture_ease"] == -0.75
+    # 2*0.12 + 1.5 + 0.5*6 - 0.75 + 0.5 + 2*0.5 = 5.49; value = 5.49 / 9
+    assert ace["score"] == 5.49
+    assert ace["value"] == 0.61
+    # penalty taker on the base player is reported for comparison context
+    assert data["player"]["web_name"] == "Striker"
+
+
+def test_similar_players_excludes_other_positions(client):
+    # Playmaker (Midfielder) has no other midfielders near £6.0m -> empty
+    data = client.get("/api/players/2/similar").json()
+    assert data["player"]["web_name"] == "Playmaker"
+    assert data["similar"] == []
+
+
+def test_similar_players_404(client):
+    assert client.get("/api/players/999/similar").status_code == 404
 
 
 def test_admin_open_when_token_unset(client):

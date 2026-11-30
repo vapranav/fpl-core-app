@@ -34,7 +34,7 @@ def test_refresh_loads_both_layouts(mock_source, clean_db):
     # both layouts contributed their master files
     assert _count(Team, "2099-2000") == 2
     assert _count(Team, "2098-2099") == 1
-    assert _count(Player, "2099-2000") == 3
+    assert _count(Player, "2099-2000") == 4
     assert _count(Player, "2098-2099") == 1
 
     # matches: current = concat of per-GW files, legacy = master file
@@ -72,7 +72,7 @@ def test_duplicate_pk_keeps_last(mock_source, clean_db):
     with SessionLocal() as db:
         row = db.get(PlayerStats, ("2099-2000", 1, 2))
         assert row.total_points == 99  # last duplicate row wins
-    assert _count(PlayerStats, "2099-2000") == 6  # 7 rows, 1 dup
+    assert _count(PlayerStats, "2099-2000") == 7  # 8 rows, 1 dup
 
 
 def test_nan_becomes_null(mock_source, clean_db):
