@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .db import Base, engine
 from .etl import db_is_empty, refresh
+from .migrations import ensure_schema
 from .routers import admin, api
 from .scheduler import start as start_scheduler
 from .scheduler import stop as stop_scheduler
@@ -24,6 +25,7 @@ log = logging.getLogger("fpl.main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
+    ensure_schema()
     start_scheduler()
     if settings.etl_on_startup_if_empty and db_is_empty():
         log.info("empty database - running initial ingestion in background")
