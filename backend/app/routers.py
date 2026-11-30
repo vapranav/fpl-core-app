@@ -4,7 +4,7 @@ import logging
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import asc, case, desc, func, select
 from sqlalchemy.orm import Session
 
 from . import h2h
@@ -52,6 +52,7 @@ from .models import (
 )
 from .prices import build_price_changes
 from .schemas import player_photo_url, team_badge_url
+from .striking import expected_points, next_gameweek, player_sd, project_swing
 from .transfers import build_suggestions
 
 api = APIRouter(prefix="/api")
@@ -144,6 +145,20 @@ _SORTABLE = {
     "minutes",
 }
 
+# Per-90 rates, computed from season totals so all three share one formula.
+_PER_90_OF = {
+    "expected_goals_per_90": "expected_goals",
+    "expected_assists_per_90": "expected_assists",
+    "ict_index_per_90": "ict_index",
+}
+# Below this, per-90 rates are mostly noise (one lucky cameo tops the table),
+# so a per-90 sort ranks these players after everyone else.
+PER_90_MIN_MINUTES = 270
+
+
+def _per_90(total: str):
+    return getattr(PlayerStats, total) * 90.0 / func.nullif(PlayerStats.minutes, 0)
+
 
 @api.get("/players")
 def players(
@@ -177,10 +192,15 @@ def players(
     if search:
         q = q.where(Player.web_name.ilike(f"%{search}%"))
 
-    if sort not in _SORTABLE:
-        raise HTTPException(400, f"sort must be one of {sorted(_SORTABLE)}")
-    col = getattr(PlayerStats, sort)
-    q = q.order_by((asc if order == "asc" else desc)(col).nulls_last())
+    direction = asc if order == "asc" else desc
+    if sort in _PER_90_OF:
+        enough = case((PlayerStats.minutes >= PER_90_MIN_MINUTES, 0), else_=1)
+        q = q.order_by(enough, direction(_per_90(_PER_90_OF[sort])).nulls_last())
+    elif sort in _SORTABLE:
+        q = q.order_by(direction(getattr(PlayerStats, sort)).nulls_last())
+    else:
+        valid = sorted(_SORTABLE | _PER_90_OF.keys())
+        raise HTTPException(400, f"sort must be one of {valid}")
 
     total = db.scalar(select(func.count()).select_from(q.subquery()))
     rows = db.execute(q.limit(limit).offset(offset)).all()
@@ -194,11 +214,20 @@ def players(
                 **_row(p),
                 "photo_url": player_photo_url(p.player_code),
                 "team_name": team_name,
-                "stats": _row(st),
+                "stats": {**_row(st), **_per_90_stats(st)},
             }
             for p, st, team_name in rows
         ],
     }
+
+
+def _per_90_stats(st) -> dict[str, float | None]:
+    mins = st.minutes
+    out: dict[str, float | None] = {}
+    for key, total in _PER_90_OF.items():
+        v = getattr(st, total)
+        out[key] = None if v is None or not mins else round(v * 90 / mins, 2)
+    return out
 
 
 @api.get("/players/{player_id}")
@@ -899,19 +928,28 @@ def manager_team(entry_id: int, gw: int | None = None, db: Session = Depends(get
     picks.sort(key=lambda p: p["squad_position"])
 
     picks_entry = picks_data.get("entry_history", {})
+    # FPL only refreshes entry_history.points when it settles a matchday, so
+    # mid-gameweek it lags; sum the live feed instead (multipliers already
+    # reflect captaincy, chips and any automatic subs).
+    raw = picks_data.get("picks", [])
+    gw_points, bench_points = picks_entry.get("points"), picks_entry.get("points_on_bench")
+    if live and all(pk["element"] in live for pk in raw):
+        pts = {pk["element"]: live[pk["element"]].get("total_points", 0) for pk in raw}
+        gw_points = sum(pts[pk["element"]] * pk["multiplier"] for pk in raw)
+        bench_points = sum(pts[pk["element"]] for pk in raw if pk["multiplier"] == 0)
     return {
         "entry_id": entry_id,
         "team_name": entry.get("name"),
         "manager_name": _manager_name(entry),
         "gw": gw,
-        "gw_points": picks_entry.get("points"),
+        "gw_points": gw_points,
         "event_transfers": picks_entry.get("event_transfers"),
         "event_transfers_cost": picks_entry.get("event_transfers_cost"),
         "bank": (picks_entry.get("bank") or 0) / 10,
         "squad_value": (picks_entry.get("value") or 0) / 10,
         "overall_rank": picks_entry.get("overall_rank"),
         "picks": picks,
-        "points_on_bench": picks_entry.get("points_on_bench"),
+        "points_on_bench": bench_points,
         "active_chip": picks_data.get("active_chip"),
         "automatic_subs": [
             {"element_in": s["element_in"], "element_out": s["element_out"]}
@@ -1163,6 +1201,76 @@ def league_overlap(
     for m in result["members"]:
         m["chips_used"] = chips.get(m["entry"])
     return {"league_id": league_id, "entry_id": entry, "gw": gw, **result}
+
+
+@api.get("/leagues/{league_id}/striking")
+def league_striking(
+    league_id: int,
+    entry: int = Query(..., gt=0, description="the manager to project against"),
+    limit: int = Query(DEFAULT_HISTORY_MEMBERS, ge=1, le=MAX_MEMBERS),
+    db: Session = Depends(get_db),
+):
+    """Next gameweek's expected points swing between `entry` and each of the
+    league's top members, from their latest squads (see app/striking.py)."""
+    _, boot = _upstream(get_bootstrap)
+    next_gw = next_gameweek(boot)
+    if next_gw is None:
+        raise HTTPException(404, "no upcoming gameweek")
+    picks_gw = next_gw - 1
+    if picks_gw < 1:
+        raise HTTPException(404, "the season hasn't started yet")
+
+    def latest_picks(entry_id: int) -> dict | None:
+        """Picks standing in for next GW's: a Free Hit squad reverts, so use
+        the gameweek before it."""
+        picks = get_picks(entry_id, picks_gw)
+        if picks and picks.get("active_chip") == "freehit" and picks_gw > 1:
+            picks = get_picks(entry_id, picks_gw - 1) or picks
+        return picks
+
+    my_picks = _upstream(latest_picks, entry)
+    if my_picks is None:
+        raise HTTPException(404, f"no picks for GW{picks_gw} yet")
+    rows = [r for r in _league_rows(league_id, limit) if r["entry"] != entry]
+    picks = fan_out(lambda r: latest_picks(r["entry"]), rows)
+    rivals = [(r, p) for r, p in zip(rows, picks, strict=True) if p]
+
+    ep = expected_points(boot)
+    names = {p["id"]: p.get("web_name") for p in boot.get("elements", [])}
+    elements = {p["element"] for _, pk in rivals for p in pk["picks"]}
+    elements |= {p["element"] for p in my_picks["picks"]}
+    sd = player_sd(_season_points(elements, db))
+    return {
+        "league_id": league_id,
+        "entry_id": entry,
+        "next_gw": next_gw,
+        "picks_gw": picks_gw,
+        "members": [
+            {
+                "entry": r["entry"],
+                **project_swing(my_picks["picks"], pk["picks"], ep, sd, names),
+            }
+            for r, pk in rivals
+        ],
+    }
+
+
+def _season_points(elements: set[int], db: Session) -> dict[int, list[float]]:
+    """element -> this season's gameweek points, from our dataset (empty while
+    a fresh deploy ingests; striking.py then falls back to a heuristic)."""
+    season = db.scalar(select(func.max(PlayerGameweekStats.season)))
+    if not season or not elements:
+        return {}
+    out: dict[int, list[float]] = {}
+    for pid, pts in db.execute(
+        select(PlayerGameweekStats.id, PlayerGameweekStats.event_points).where(
+            PlayerGameweekStats.season == season,
+            PlayerGameweekStats.id.in_(elements),
+        )
+    ).all():
+        if pts is not None:
+            out.setdefault(pid, []).append(float(pts))
+    return out
 
 
 def _player_names(elements: set[int], db: Session) -> dict[int, dict]:

@@ -16,7 +16,7 @@ Live: https://fpl-core-app.vercel.app — API: https://fpl-core-api.fly.dev/docs
   browser's localStorage). Squad with photos, captain/vice chips, bank and
   squad value, plus your classic leagues with rank movement.
   Optionally paste your FPL access token (one click with the
-  [Chrome extension](extension/README.md)) to unlock owner-only data:
+  [browser extension](extension/README.md) for Chrome or Firefox) to unlock owner-only data:
   selling prices, free transfers and remaining chips. The token stays in your
   browser; the API passes it to FPL per request and never stores or caches it.
 - **League standings** — any classic mini-league, paginated, your own row
@@ -75,7 +75,16 @@ cp .env.example .env.local            # NEXT_PUBLIC_API_URL=http://localhost:800
 npm install && npm run dev             # :3000
 ```
 
-Or the full stack: `docker compose up --build`.
+Start the full stack locally with:
+
+```bash
+./start-local.sh
+```
+
+This builds and starts the API at http://localhost:8000/docs and the frontend
+at http://localhost:3000. Press Ctrl+C to stop the services. Arguments are
+passed through to `docker compose up`, so `./start-local.sh -d` runs them in
+the background.
 
 ## API surface
 

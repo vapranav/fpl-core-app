@@ -182,10 +182,23 @@ def test_manager_team_live_points_for_pitch(client):
     assert data["automatic_subs"] == [{"element_in": 3, "element_out": 2}]
 
 
+def test_manager_team_gw_points_from_live_feed(client):
+    # entry_history lags mid-gameweek; with every pick in the live feed the
+    # totals are summed from it (captain x2, bench at multiplier 0)
+    live = {
+        "elements": [*LIVE["elements"], {"id": 999, "stats": {"total_points": 2, "minutes": 60}}]
+    }
+    with mock.patch("app.routers.get_event_live", return_value=live):
+        data = client.get("/api/manager/123456/team").json()
+    assert data["gw_points"] == 18  # 9 x 2 + 0
+    assert data["points_on_bench"] == 6  # 4 + 2
+
+
 def test_manager_team_without_live_feed(client):
     with mock.patch("app.routers.get_event_live", side_effect=httpx.ConnectError("down")):
         data = client.get("/api/manager/123456/team").json()
     assert data["picks"][0]["gw_points"] is None  # degrades, doesn't fail
+    assert data["gw_points"] == 34  # falls back to entry_history
 
 
 def test_league_standings(client):

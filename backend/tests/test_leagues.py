@@ -1,4 +1,5 @@
-"""Tests for the mini-league endpoints: standings values, history, overlap.
+"""Tests for the mini-league endpoints: standings values, history, overlap,
+striking distance.
 
 The official API is mocked; player names come from the fixture repo
 (1 Striker/ALF, 2 Playmaker/ALF, 3 Wall/BET in season 2099-2000).
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 from app import etl
 from app.db import Base, engine
 from app.main import app
+from app.striking import UNMODELLED_SD
 
 STANDINGS = {
     "league": {"name": "Test League"},
@@ -275,3 +277,60 @@ def test_overlap_lists_each_rivals_chips(client):
     # season chips in GW order; 333's history request fails, so unknown (None)
     assert bob["chips_used"] == [{"name": "bboost", "event": 2}, {"name": "wildcard", "event": 4}]
     assert cy["chips_used"] is None
+
+
+# ---- striking distance (squad projection) ----
+
+STRIKING_BOOT = {
+    "events": [{"id": 2, "is_next": False}, {"id": 3, "is_next": True}],
+    "elements": [
+        {"id": 1, "web_name": "Striker", "ep_next": "6.0"},
+        {"id": 2, "web_name": "Playmaker", "ep_next": "4.0"},
+        {"id": 3, "web_name": "Wall", "ep_next": "2.0"},
+        {"id": 99, "web_name": "Newboy", "ep_next": "5.5"},
+        {"id": 98, "web_name": "Keeper", "ep_next": None},
+    ],
+}
+
+
+def test_striking_endpoint(client):
+    with mock.patch("app.routers.get_bootstrap", return_value=(None, STRIKING_BOOT)):
+        data = client.get("/api/leagues/42/striking?entry=111").json()
+    assert (data["next_gw"], data["picks_gw"]) == (3, 2)
+    bob, cy = data["members"]
+    assert bob["entry"] == 222 and cy["entry"] == 333
+    # Bob: swaps my Wall (3) for Newboy (99), same captain
+    assert bob["mu"] == pytest.approx(5.5 - 2.0)
+    assert {s["web_name"] for s in bob["swing"]} == {"Newboy", "Wall"}
+    assert bob["sigma"] > UNMODELLED_SD
+
+
+def test_striking_free_hit_uses_previous_squad(client):
+    calls = []
+
+    def picks(eid, gw):
+        calls.append((eid, gw))
+        if eid == 222 and gw == 2:
+            return _picks([99, 98, 97], captain=99, chip="freehit")
+        if eid == 222 and gw == 1:
+            return _picks([1, 2, 3], captain=1)  # identical to mine
+        return PICKS.get(eid)
+
+    with (
+        mock.patch("app.routers.get_bootstrap", return_value=(None, STRIKING_BOOT)),
+        mock.patch("app.routers.get_picks", side_effect=picks),
+    ):
+        data = client.get("/api/leagues/42/striking?entry=111").json()
+    bob = next(m for m in data["members"] if m["entry"] == 222)
+    assert bob["mu"] == 0 and bob["swing"] == []
+    assert (222, 1) in calls
+
+
+def test_striking_errors(client):
+    assert client.get("/api/leagues/42/striking").status_code == 422
+    with mock.patch("app.routers.get_bootstrap", return_value=(None, STRIKING_BOOT)):
+        assert client.get("/api/leagues/42/striking?entry=555").status_code == 404  # no picks
+        assert client.get("/api/leagues/999/striking?entry=111").status_code == 404
+    no_next = {**STRIKING_BOOT, "events": [{"id": 38, "is_next": False}]}
+    with mock.patch("app.routers.get_bootstrap", return_value=(None, no_next)):
+        assert client.get("/api/leagues/42/striking?entry=111").status_code == 404

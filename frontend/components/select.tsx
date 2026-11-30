@@ -1,3 +1,5 @@
+"use client";
+
 const controlClass =
   "rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground";
 
@@ -7,16 +9,22 @@ export function Select({
   name,
   defaultValue,
   children,
+  autoSubmit = false,
 }: {
   name: string;
   defaultValue: string;
   children: React.ReactNode;
+  /** Submit the enclosing form as soon as the value changes. */
+  autoSubmit?: boolean;
 }) {
   return (
     <span className="relative inline-block">
       <select
         name={name}
         defaultValue={defaultValue}
+        onChange={
+          autoSubmit ? (e) => e.currentTarget.form?.requestSubmit() : undefined
+        }
         className={`${controlClass} appearance-none pr-9`}
       >
         {children}

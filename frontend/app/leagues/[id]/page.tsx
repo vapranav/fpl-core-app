@@ -46,7 +46,7 @@ export default async function LeaguePage({
         <p className="text-muted text-sm">Classic league · page {data.page}</p>
       </header>
 
-      <StandingsTable rows={data.standings} />
+      <StandingsTable leagueId={leagueId} rows={data.standings} />
 
       <nav className="mt-4 flex items-center justify-between text-sm">
         <span className="text-muted">Page {data.page}</span>

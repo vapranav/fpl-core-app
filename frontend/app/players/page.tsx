@@ -1,19 +1,23 @@
 import Image from "next/image";
 import Link from "next/link";
+import { FixtureStrip } from "@/components/fixture-strip";
 import { PlayerPhoto } from "@/components/player-photo";
 import { SearchBar } from "@/components/search-bar";
 import { Select } from "@/components/select";
 import {
   badgeUrl,
+  getFdr,
   getPlayers,
   getTeams,
   POSITIONS,
   SORTABLE,
+  type FdrFixture,
   type PlayersQuery,
   type PlayerStats,
 } from "@/lib/api";
 
 const PAGE_SIZE = 50;
+const NEXT_FIXTURES = 5;
 
 const CELLS: Record<string, (s: PlayerStats) => React.ReactNode> = {
   total_points: (s) => fmt(s.total_points, 0),
@@ -28,14 +32,26 @@ const CELLS: Record<string, (s: PlayerStats) => React.ReactNode> = {
   defensive_contribution: (s) => fmt(s.defensive_contribution, 0),
   ict_index: (s) => fmt(s.ict_index),
   points_per_game: (s) => fmt(s.points_per_game),
+  expected_goals_per_90: (s) => fmt(s.expected_goals_per_90 ?? null, 2),
+  expected_assists_per_90: (s) => fmt(s.expected_assists_per_90 ?? null, 2),
+  ict_index_per_90: (s) => fmt(s.ict_index_per_90 ?? null),
 };
+
+// season-total column -> its per-90 counterpart in the "Per 90" view
+const PER_90: Record<string, { key: string; label: string }> = {
+  expected_goals: { key: "expected_goals_per_90", label: "xG/90" },
+  expected_assists: { key: "expected_assists_per_90", label: "xA/90" },
+  ict_index: { key: "ict_index_per_90", label: "ICT/90" },
+};
+// matches the API: fewer minutes than this sort last on per-90 columns
+const PER_90_MIN_MINUTES = 270;
 
 function buildQuery(base: PlayersQuery, over: PlayersQuery): string {
   const merged: PlayersQuery = { ...base, ...over };
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(merged)) if (v) qs.set(k, String(v));
   const s = qs.toString();
-  return s ? `?${s}` : "/";
+  return s ? `?${s}` : "/players";
 }
 
 function fmt(v: number | null, digits = 1): string {
@@ -56,12 +72,34 @@ export default async function PlayersPage({
     order: sp.order ?? "desc",
     limit: String(PAGE_SIZE),
     offset: sp.offset ?? "0",
+    view: sp.view === "per90" ? "per90" : undefined,
+  };
+  const per90 = query.view === "per90";
+  const columns = SORTABLE.map((c) =>
+    per90 && PER_90[c.key] ? { ...c, ...PER_90[c.key] } : c,
+  );
+  // switching views keeps an xG/xA/ICT sort on the matching column
+  const viewSort = (toPer90: boolean): string | undefined => {
+    const entry = Object.entries(PER_90).find(
+      ([total, p]) => query.sort === total || query.sort === p.key,
+    );
+    if (!entry) return query.sort;
+    return toPer90 ? entry[1].key : entry[0];
   };
 
-  const [data, teamsData] = await Promise.all([
+  const [data, teamsData, fdr] = await Promise.all([
     getPlayers(query),
     getTeams(sp.season),
+    // live FPL data; the table still renders if it's unreachable
+    getFdr().catch(() => null),
   ]);
+  // team code -> its next few unplayed fixtures
+  const upcoming = new Map<number, FdrFixture[]>(
+    (fdr?.teams ?? []).map((t) => [
+      t.code,
+      t.fixtures.filter((f) => !f.finished).slice(0, NEXT_FIXTURES),
+    ]),
+  );
   const teams = [...teamsData.teams].sort((a, b) =>
     a.name.localeCompare(b.name),
   );
@@ -82,7 +120,7 @@ export default async function PlayersPage({
 
       <form method="GET" className="mb-4 flex flex-wrap items-center gap-2">
         <SearchBar defaultValue={query.search} />
-        <Select name="position" defaultValue={query.position ?? ""}>
+        <Select name="position" defaultValue={query.position ?? ""} autoSubmit>
           <option value="">All positions</option>
           {POSITIONS.map((p) => (
             <option key={p} value={p}>
@@ -90,7 +128,11 @@ export default async function PlayersPage({
             </option>
           ))}
         </Select>
-        <Select name="team_code" defaultValue={query.team_code ?? ""}>
+        <Select
+          name="team_code"
+          defaultValue={query.team_code ?? ""}
+          autoSubmit
+        >
           <option value="">All teams</option>
           {teams.map((t) => (
             <option key={t.code} value={t.code}>
@@ -100,13 +142,38 @@ export default async function PlayersPage({
         </Select>
         <input type="hidden" name="sort" value={query.sort} />
         <input type="hidden" name="order" value={query.order} />
-        <button
-          type="submit"
-          className="bg-accent rounded-md px-4 py-2 text-sm font-medium text-white dark:text-neutral-900"
+        {per90 && <input type="hidden" name="view" value="per90" />}
+        <div
+          role="group"
+          aria-label="Stat view"
+          className="border-border bg-surface flex rounded-md border p-0.5 text-sm"
         >
-          Filter
-        </button>
-        <Link href="/" className="text-muted px-2 py-2 text-sm underline">
+          {[
+            { label: "Totals", on: !per90, view: undefined },
+            { label: "Per 90", on: per90, view: "per90" },
+          ].map((v) => (
+            <Link
+              key={v.label}
+              href={buildQuery(query, {
+                view: v.view,
+                sort: viewSort(v.view === "per90"),
+                offset: "0",
+              })}
+              aria-current={v.on ? "true" : undefined}
+              className={`rounded px-3 py-1.5 ${
+                v.on
+                  ? "bg-accent font-medium text-white dark:text-neutral-900"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              {v.label}
+            </Link>
+          ))}
+        </div>
+        <Link
+          href="/players"
+          className="text-muted px-2 py-2 text-sm underline"
+        >
           Reset
         </Link>
       </form>
@@ -120,7 +187,7 @@ export default async function PlayersPage({
               <th className="hidden px-3 py-2 font-medium md:table-cell">
                 Pos
               </th>
-              {SORTABLE.map((c) => {
+              {columns.map((c) => {
                 const active = query.sort === c.key;
                 const nextOrder =
                   active && query.order === "desc" ? "asc" : "desc";
@@ -140,14 +207,23 @@ export default async function PlayersPage({
                           ? "font-bold underline"
                           : "text-muted hover:text-foreground hover:underline"
                       }
-                      title={`Sort by ${c.label}`}
+                      title={
+                        (active
+                          ? `Sorted by ${c.label}, ${query.order === "desc" ? "highest" : "lowest"} first — click to reverse`
+                          : `Sort by ${c.label}`) +
+                        (c.key.endsWith("_per_90")
+                          ? ` (players under ${PER_90_MIN_MINUTES} minutes rank last)`
+                          : "")
+                      }
                     >
                       {c.label}
-                      {active ? (query.order === "desc" ? " ↓" : " ↑") : ""}
                     </Link>
                   </th>
                 );
               })}
+              {fdr && (
+                <th className="px-3 py-2 font-medium">Next {NEXT_FIXTURES}</th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -187,16 +263,29 @@ export default async function PlayersPage({
                 <td className="hidden px-3 py-1.5 md:table-cell">
                   {p.position.slice(0, 3).toUpperCase()}
                 </td>
-                {SORTABLE.map((c) => (
+                {columns.map((c) => (
                   <td
                     key={c.key}
                     className={`px-3 py-1.5 text-right ${c.hide ?? ""} ${
                       c.key === "total_points" ? "font-semibold" : ""
+                    } ${
+                      c.key.endsWith("_per_90") &&
+                      (p.stats.minutes ?? 0) < PER_90_MIN_MINUTES
+                        ? "text-muted"
+                        : ""
                     }`}
                   >
                     {CELLS[c.key](p.stats)}
                   </td>
                 ))}
+                {fdr && (
+                  <td className="px-3 py-1.5">
+                    <FixtureStrip
+                      fixtures={upcoming.get(p.team_code) ?? []}
+                      wrap={false}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

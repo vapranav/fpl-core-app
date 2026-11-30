@@ -8,10 +8,13 @@
 //
 // Each new token is checked against FPL's /api/me/ (sent with that token only,
 // no cookies) to learn which team it belongs to; a token FPL rejects is dropped.
-// The account list lives in chrome.storage.local, keyed by team ID:
+// The account list lives in extension storage.local, keyed by team ID:
 //   accounts: { [entryId]: { entryId, token, exp, manager, teamName, savedAt } }
 // It never leaves this browser: the only requests the extension makes go to
 // fantasy.premierleague.com.
+
+// Firefox exposes promise-based APIs as `browser`; Chrome as `chrome`.
+const ext = globalThis.browser ?? globalThis.chrome;
 
 const FPL_API = "https://fantasy.premierleague.com/api";
 const HEADER_NAMES = new Set(["x-api-authorization", "authorization"]);
@@ -59,7 +62,7 @@ function serial(fn) {
 const inflight = new Map(); // token -> Promise<account|null>
 
 async function getAccounts() {
-  const { accounts = {} } = await chrome.storage.local.get("accounts");
+  const { accounts = {} } = await ext.storage.local.get("accounts");
   return accounts;
 }
 
@@ -84,7 +87,7 @@ function saveToken(raw) {
         for (const [id, a] of Object.entries(accounts)) {
           if (a.exp && a.exp < Date.now() - PRUNE_AFTER_MS) delete accounts[id];
         }
-        await chrome.storage.local.set({ accounts });
+        await ext.storage.local.set({ accounts });
         return account;
       });
     })().finally(() => setTimeout(() => inflight.delete(token), 60_000));
@@ -93,23 +96,28 @@ function saveToken(raw) {
   return inflight.get(token);
 }
 
-chrome.webRequest.onBeforeSendHeaders.addListener(
-  (details) => {
-    if (details.tabId < 0) return; // our own /me/ checks, not the FPL site
-    for (const h of details.requestHeaders ?? []) {
-      if (!HEADER_NAMES.has(h.name.toLowerCase()) || !h.value) continue;
-      const m = h.value.match(/^Bearer\s+(.+)$/i);
-      if (!m) continue;
-      saveToken(m[1]).catch(() => {});
-      return;
-    }
-  },
-  { urls: ["https://fantasy.premierleague.com/api/*"] },
-  ["requestHeaders", "extraHeaders"],
-);
+function onSendHeaders(details) {
+  if (details.tabId < 0) return; // our own /me/ checks, not the FPL site
+  for (const h of details.requestHeaders ?? []) {
+    if (!HEADER_NAMES.has(h.name.toLowerCase()) || !h.value) continue;
+    const m = h.value.match(/^Bearer\s+(.+)$/i);
+    if (!m) continue;
+    saveToken(m[1]).catch(() => {});
+    return;
+  }
+}
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id) return;
+const FPL_FILTER = { urls: ["https://fantasy.premierleague.com/api/*"] };
+try {
+  // Chrome hides Authorization-style headers unless asked for "extraHeaders"
+  ext.webRequest.onBeforeSendHeaders.addListener(onSendHeaders, FPL_FILTER, ["requestHeaders", "extraHeaders"]);
+} catch {
+  // Firefox rejects "extraHeaders" and shows every header without it
+  ext.webRequest.onBeforeSendHeaders.addListener(onSendHeaders, FPL_FILTER, ["requestHeaders"]);
+}
+
+ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender.id !== ext.runtime.id) return;
   if (msg?.type === "save" && Array.isArray(msg.tokens)) {
     Promise.all(msg.tokens.map((t) => saveToken(t).catch(() => null))).then(sendResponse);
     return true; // async response
@@ -118,7 +126,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     serial(async () => {
       const accounts = await getAccounts();
       delete accounts[msg.entryId];
-      await chrome.storage.local.set({ accounts });
+      await ext.storage.local.set({ accounts });
     }).then(() => sendResponse(true));
     return true;
   }
