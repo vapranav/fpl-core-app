@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from sqlalchemy import asc, case, desc, func, select
 from sqlalchemy.orm import Session
 
-from . import h2h
+from . import h2h, h2h_points
 from .compare import build_player
 from .config import settings
 from .db import get_db
@@ -1443,6 +1443,62 @@ def head_to_head(
         "matches": matches,
         "summary": {"played": len(matches), **summary},
         "source": "football-data.co.uk",
+    }
+
+
+@api.get("/h2h/players")
+def head_to_head_players(
+    team: int = Query(..., gt=0, description="FPL team id"),
+    opponent: int = Query(..., gt=0, description="FPL team id"),
+    limit: int = Query(6, ge=1, le=12, description="meetings to count"),
+    top: int = Query(10, ge=1, le=30),
+):
+    """Top FPL point scorers across the last Premier League meetings of two
+    clubs (FPL per-fixture points exist from 2016-17)."""
+    if team == opponent:
+        raise HTTPException(400, "pick two different teams")
+    _, boot = _upstream(get_bootstrap)
+    teams = {t["id"]: t for t in boot["teams"]}
+    if team not in teams or opponent not in teams:
+        raise HTTPException(404, "team not found")
+    me, opp = teams[team], teams[opponent]
+    found = h2h_points.current_meetings(
+        boot, _upstream(get_fixtures), team, opponent, lambda gw: _upstream(get_event_live, gw)
+    )
+    found.sort(key=lambda m: m["kickoff_time"] or "", reverse=True)
+    current = h2h.season_label(h2h.current_season_start())
+    found = [{**m, "season": current} for m in found][:limit]
+    try:
+        found += h2h_points.past_meetings(me["code"], opp["code"], limit - len(found))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"FPL points archive unavailable: {e}") from e
+
+    current = {e["code"]: e for e in boot["elements"]}
+    players = []
+    for p in h2h_points.top_scorers(found, top):
+        now = current.get(p["player_code"])
+        players.append(
+            {
+                **p,
+                "name": now["web_name"] if now else p["name"],  # today's spelling
+                "player_id": now["id"] if now else None,
+                # 110x140 has the best CDN coverage
+                "photo_url": player_photo_url(p["player_code"], "110x140"),
+            }
+        )
+
+    def side(t):
+        return {"id": t["id"], "code": t["code"], "name": t["name"], "short_name": t["short_name"]}
+
+    return {
+        "team": side(me),
+        "opponent": side(opp),
+        "meetings": [
+            {k: m[k] for k in ("season", "kickoff_time", "home_code", "away_code")}
+            | {"home_score": m["home_score"], "away_score": m["away_score"]}
+            for m in found
+        ],
+        "players": players,
     }
 
 

@@ -959,6 +959,46 @@ export function getHeadToHead(
   return getLive(`/api/h2h?team=${team}&opponent=${opponent}&limit=${limit}`);
 }
 
+export interface H2HPlayer {
+  name: string;
+  player_code: number | null;
+  player_id: number | null; // current FPL element id, null if no longer in FPL
+  team_code: number | null; // side they played for in these meetings
+  photo_url: string | null;
+  points: number;
+  appearances: number;
+  minutes: number;
+  goals: number;
+  assists: number;
+}
+
+export interface H2HPointsMeeting {
+  season: string;
+  kickoff_time: string | null;
+  home_code: number;
+  away_code: number;
+  home_score: number;
+  away_score: number;
+}
+
+export interface HeadToHeadPlayers {
+  team: H2HSide;
+  opponent: H2HSide;
+  meetings: H2HPointsMeeting[];
+  players: H2HPlayer[];
+}
+
+/** Top FPL scorers across the last Premier League meetings (since 2016-17). */
+export function getHeadToHeadPlayers(
+  team: number,
+  opponent: number,
+  limit = 6,
+): Promise<HeadToHeadPlayers> {
+  return getLive(
+    `/api/h2h/players?team=${team}&opponent=${opponent}&limit=${limit}`,
+  );
+}
+
 // ---- player comparison (official FPL API + dataset snapshots) ----------------
 
 export const MAX_COMPARE = 5;
