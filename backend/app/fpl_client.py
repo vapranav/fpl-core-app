@@ -132,5 +132,52 @@ def get_my_team(entry_id: int, token: str) -> dict | None:
     return _auth_get(f"/my-team/{entry_id}/", token)
 
 
+class FplRejected(Exception):
+    """FPL refused a change (e.g. an invalid lineup or a passed deadline)."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+def _rejection_message(r: httpx.Response) -> str:
+    """FPL's 400 bodies are {"field": ["msg", ...]} or {"non_form_errors": [...]}."""
+    try:
+        body = r.json()
+    except ValueError:
+        return r.text[:200] or f"FPL returned {r.status_code}"
+    msgs: list[str] = []
+
+    def walk(v):
+        if isinstance(v, str):
+            msgs.append(v)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+
+    walk(body)
+    return "; ".join(dict.fromkeys(msgs)) or f"FPL returned {r.status_code}"
+
+
+def save_my_team(entry_id: int, token: str, picks: list[dict], chip: str | None) -> dict:
+    """Save the lineup (starting XI, bench order, captain and vice) for the next
+    deadline, as FPL's own Pick Team page does. Never retried: it's a write."""
+    r = httpx.post(
+        f"{BASE}/my-team/{entry_id}/",
+        headers={"X-Api-Authorization": f"Bearer {token}"},
+        json={"chip": chip, "picks": picks},
+        timeout=TIMEOUT,
+    )
+    if r.status_code in (401, 403):
+        raise FplAuthError(r.status_code)
+    if r.status_code == 400:
+        raise FplRejected(_rejection_message(r))
+    r.raise_for_status()
+    return r.json() if r.content else {}
+
+
 def clear_cache() -> None:
     _cache.clear()

@@ -66,6 +66,12 @@ MY_TEAM = {
 }
 
 
+BOOT = {
+    "events": [{"id": 12, "is_next": False}, {"id": 13, "is_next": True}],
+    "elements": [{"id": 1, "ep_next": "6.5"}, {"id": 2, "ep_next": None}],
+}
+
+
 def _fake_me(token):
     if token != GOOD:
         raise FplAuthError(401)
@@ -91,6 +97,7 @@ def client(fixture_repo):
     with (
         mock.patch("app.routers.get_me", side_effect=_fake_me),
         mock.patch("app.routers.get_my_team", side_effect=_fake_my_team),
+        mock.patch("app.routers.get_bootstrap", return_value=(None, BOOT)),
     ):
         yield TestClient(app, raise_server_exceptions=True)
 
@@ -124,6 +131,8 @@ def test_my_team(client):
     assert first["is_captain"] and first["selling_price"] == 10.1
     assert first["purchase_price"] == 10.0
     assert data["picks"][2]["web_name"] == "#999"  # unknown to our DB
+    assert data["next_event"] == 13
+    assert [p["ep_next"] for p in data["picks"]] == [6.5, 0.0, None]
     assert data["transfers"] == {
         "free": 2,
         "made": 0,

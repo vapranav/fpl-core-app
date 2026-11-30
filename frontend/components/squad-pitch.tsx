@@ -23,7 +23,7 @@ const CHIPS: Record<string, string> = {
 };
 
 /** Official FPL kit image; goalkeepers wear the `_1` shirt. */
-function shirtUrl(teamCode: number, goalkeeper: boolean): string {
+export function shirtUrl(teamCode: number, goalkeeper: boolean): string {
   return `https://fantasy.premierleague.com/dist/img/shirts/standard/shirt_${teamCode}${goalkeeper ? "_1" : ""}-110.webp`;
 }
 
@@ -123,7 +123,7 @@ function PlayerTile({
 }
 
 /** Half a pitch, drawn in white lines over striped grass. */
-function PitchMarkings() {
+export function PitchMarkings() {
   return (
     <svg
       viewBox="0 0 100 100"

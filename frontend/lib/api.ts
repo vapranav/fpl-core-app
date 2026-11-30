@@ -607,6 +607,7 @@ export interface PrivatePick {
   total_points: number | null;
   selling_price: number | null; // £m
   purchase_price: number | null; // £m
+  ep_next: number | null; // FPL's expected points for the next gameweek
 }
 
 export interface PrivateChip {
@@ -620,6 +621,7 @@ export interface PrivateChip {
 
 export interface PrivateTeam {
   entry_id: number;
+  next_event: number | null;
   picks: PrivatePick[];
   transfers: {
     free: number | null; // null while unlimited (wildcard / free hit)
@@ -643,6 +645,33 @@ export function getPrivateTeam(
   token: string,
 ): Promise<PrivateTeam> {
   return getLive(`/api/manager/${entryId}/my-team`, tokenHeader(token));
+}
+
+export interface LineupPick {
+  element: number;
+  position: number; // 1-11 starting XI, 12-15 bench in order
+  is_captain: boolean;
+  is_vice_captain: boolean;
+}
+
+/** Save the starting XI, bench order and armbands on the real FPL team. */
+export async function savePickTeam(
+  entryId: number,
+  token: string,
+  picks: LineupPick[],
+): Promise<PrivateTeam> {
+  const path = `/api/manager/${entryId}/my-team`;
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: { ...tokenHeader(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ picks }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    throw new ApiRequestError(res.status, path, detail);
+  }
+  return res.json();
 }
 
 export function getLeagueStandings(

@@ -53,12 +53,16 @@ export function PrivateTeam({ entryId }: { entryId: number }) {
 
 // ---- token entry ------------------------------------------------------------
 
-function TokenForm({
+export function TokenForm({
   entryId,
   onSave,
+  title = "Unlock private team data",
+  blurb = "Selling prices, free transfers and remaining chips are only visible to you on FPL. Paste your FPL access token to see them here.",
 }: {
   entryId: number;
   onSave: (token: string) => void;
+  title?: string;
+  blurb?: string;
 }) {
   const [value, setValue] = useState("");
   const [checking, setChecking] = useState(false);
@@ -95,15 +99,11 @@ function TokenForm({
 
   return (
     <section className="border-border bg-surface mb-6 rounded-lg border p-4 sm:p-6">
-      <h2 className="font-display text-lg font-semibold">
-        Unlock private team data
-      </h2>
+      <h2 className="font-display text-lg font-semibold">{title}</h2>
       <p className="text-muted mt-1 text-sm">
-        Selling prices, free transfers and remaining chips are only visible to
-        you on FPL. Paste your FPL access token to see them here. The FPL Core
-        browser extension (Chrome or Firefox) copies it in one click from a
-        signed-in fantasy.premierleague.com tab, and fills it in here
-        automatically for any team it has a token for.
+        {blurb} The FPL Core browser extension (Chrome or Firefox) copies it in
+        one click from a signed-in fantasy.premierleague.com tab, and fills it
+        in here automatically for any team it has a token for.
       </p>
       <form
         onSubmit={onSubmit}
