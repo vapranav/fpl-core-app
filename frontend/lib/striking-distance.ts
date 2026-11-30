@@ -88,3 +88,36 @@ export function normalCdf(z: number): number {
       Math.exp(-x * x);
   return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
 }
+
+/**
+ * Most weight past form gets next to the squad projection, reached at
+ * HISTORY_HALF_GWS gameweeks. Squads see who actually plays for whom next
+ * week; history sees what squads can't (transfers, captaincy habits, chips)
+ * and how noisy the matchup really is.
+ */
+const MAX_HISTORY_WEIGHT = 0.5;
+const HISTORY_HALF_GWS = 6;
+
+/**
+ * One estimate from both models: μ and σ² blended, history's weight growing
+ * with the gameweeks behind it. Either side alone is used as is; neither → null.
+ */
+export function combineStats(
+  squads: PairStats | null,
+  history: PairStats | null,
+): PairStats | null {
+  if (!squads) return history;
+  if (!history) return squads;
+  const w = Math.min(
+    MAX_HISTORY_WEIGHT,
+    history.n / (history.n + HISTORY_HALF_GWS),
+  );
+  return {
+    mu: (1 - w) * squads.mu + w * history.mu,
+    sigma: Math.max(
+      MIN_SIGMA,
+      Math.sqrt((1 - w) * squads.sigma ** 2 + w * history.sigma ** 2),
+    ),
+    n: history.n,
+  };
+}
