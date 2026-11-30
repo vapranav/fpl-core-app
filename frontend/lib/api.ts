@@ -562,6 +562,20 @@ export function getManagerProfile(entryId: number): Promise<ManagerProfile> {
   return getLive(`/api/manager/${entryId}`);
 }
 
+export interface ManagerGameweek extends MemberGameweek {
+  average: number | null; // that gameweek's average score across all managers
+}
+
+export interface ManagerHistory {
+  entry_id: number;
+  series: ManagerGameweek[];
+  chips: { name: string; event: number }[];
+}
+
+export function getManagerHistory(entryId: number): Promise<ManagerHistory> {
+  return getLive(`/api/manager/${entryId}/history`);
+}
+
 export function getManagerTeam(
   entryId: number,
   gw?: number,
@@ -651,6 +665,7 @@ export interface MemberGameweek {
   value: number | null; // tenths of £m
   bank: number | null;
   points_on_bench: number | null;
+  event_transfers: number | null;
   event_transfers_cost: number | null;
 }
 

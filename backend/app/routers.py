@@ -884,6 +884,26 @@ def manager_profile(entry_id: int, db: Session = Depends(get_db)):
     }
 
 
+@api.get("/manager/{entry_id}/history")
+def manager_history(entry_id: int):
+    """A manager's season, gameweek by gameweek: points, transfers and hits,
+    plus the chips they played."""
+    history = _upstream(get_entry_history, entry_id)
+    if history is None:
+        raise HTTPException(404, "manager not found")
+    try:  # each gameweek's average score across all managers, if FPL answers
+        _, boot = get_bootstrap()
+        averages = {e["id"]: e.get("average_entry_score") for e in boot.get("events", [])}
+    except (httpx.HTTPError, KeyError, TypeError) as e:
+        logging.getLogger("fpl.leagues").warning("gameweek averages unavailable: %s", e)
+        averages = {}
+    return {
+        "entry_id": entry_id,
+        "series": [{**g, "average": averages.get(g["event"])} for g in member_series(history)],
+        "chips": chips_used(history),
+    }
+
+
 @api.get("/manager/{entry_id}/team")
 def manager_team(entry_id: int, gw: int | None = None, db: Session = Depends(get_db)):
     """A manager's picks for a GW, enriched with our player data."""

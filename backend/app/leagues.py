@@ -45,6 +45,7 @@ def member_series(history: dict[str, Any]) -> list[dict[str, Any]]:
             "value": g.get("value"),
             "bank": g.get("bank"),
             "points_on_bench": g.get("points_on_bench"),
+            "event_transfers": g.get("event_transfers"),
             "event_transfers_cost": g.get("event_transfers_cost"),
         }
         for g in history.get("current", [])
