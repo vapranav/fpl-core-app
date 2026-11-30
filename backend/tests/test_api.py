@@ -70,6 +70,20 @@ def test_players_pagination(client):
     assert len(page2["players"]) == 1
 
 
+def test_players_per_90(client):
+    data = client.get("/api/players", params={"sort": "expected_assists_per_90"}).json()
+    assert [p["web_name"] for p in data["players"]] == ["Striker", "Playmaker", "Wall"]
+    striker = data["players"][0]["stats"]
+    assert striker["expected_assists_per_90"] == round(0.2 * 90 / 990, 2)
+    # a missing total gives a missing rate, sorted last either way
+    assert striker["expected_goals_per_90"] is None
+    for order in ("desc", "asc"):
+        data = client.get(
+            "/api/players", params={"sort": "expected_goals_per_90", "order": order}
+        ).json()
+        assert data["players"][-1]["web_name"] == "Striker"
+
+
 def test_players_rejects_bad_sort(client):
     assert client.get("/api/players", params={"sort": "web_name"}).status_code == 400
 

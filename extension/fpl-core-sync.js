@@ -3,6 +3,9 @@
 // "fpl-api-token" key, so switching teams or getting a fresh token on FPL needs
 // no copy-paste. Turn it off from the popup ("Auto-fill on FPL Core").
 
+// Firefox exposes promise-based APIs as `browser`; Chrome as `chrome`.
+const ext = globalThis.browser ?? globalThis.chrome;
+
 const ENTRY_KEY = "fpl-entry-id";
 const TOKEN_KEY = "fpl-api-token";
 
@@ -28,7 +31,7 @@ function readPage() {
 async function sync() {
   const { entry, current } = readPage();
   if (!entry) return;
-  const { accounts = {}, autoSync = true } = await chrome.storage.local.get(["accounts", "autoSync"]);
+  const { accounts = {}, autoSync = true } = await ext.storage.local.get(["accounts", "autoSync"]);
   if (!autoSync) return;
   const account = accounts[entry];
   if (!account || account.token === current) return;
@@ -53,7 +56,7 @@ function safeSync() {
 // the app writes the entry id in this same tab (no event), so watch for it
 let lastSeen = "";
 const timer = setInterval(() => {
-  if (!chrome.runtime?.id) return clearInterval(timer); // extension reloaded
+  if (!ext.runtime?.id) return clearInterval(timer); // extension reloaded
   const { entry, current } = readPage();
   const key = `${entry}|${current}`;
   if (key === lastSeen) return;
@@ -61,7 +64,7 @@ const timer = setInterval(() => {
   safeSync();
 }, 1000);
 
-chrome.storage.onChanged.addListener((changes, area) => {
+ext.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && (changes.accounts || changes.autoSync)) safeSync();
 });
 window.addEventListener("storage", (e) => {

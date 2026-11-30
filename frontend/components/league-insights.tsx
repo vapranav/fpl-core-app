@@ -32,7 +32,7 @@ const missingEndpoint = (r: { status: number | null; detail: string | null }) =>
 const OLD_API =
   "This API doesn't have the league features yet (it's running an older version).";
 
-function useLoad<T>(key: string | null, load: () => Promise<T>) {
+export function useLoad<T>(key: string | null, load: () => Promise<T>) {
   const [res, setRes] = useState<Loaded<T> | null>(null);
   useEffect(() => {
     if (key === null) return;
@@ -65,7 +65,7 @@ const muted =
 const errorBox =
   "rounded-lg border border-red-600/30 bg-red-600/10 p-4 text-sm text-red-700 dark:text-red-400";
 
-function Toggle<T extends string>({
+export function Toggle<T extends string>({
   value,
   options,
   onChange,

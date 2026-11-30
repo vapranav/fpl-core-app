@@ -5,6 +5,9 @@
 // for the site's OIDC access_token and hands any it finds to background.js,
 // which checks them with FPL and files them under their team.
 
+// Firefox exposes promise-based APIs as `browser`; Chrome as `chrome`.
+const ext = globalThis.browser ?? globalThis.chrome;
+
 const FPL_URL = "https://fantasy.premierleague.com/";
 const APP_URL = "https://fpl-core-app.vercel.app/my-team";
 
@@ -37,18 +40,18 @@ function scanStorage() {
 
 /** Saves tokens found in open FPL tabs; returns the accounts they matched. */
 async function scanTabs() {
-  const tabs = await chrome.tabs.query({ url: "https://fantasy.premierleague.com/*" });
+  const tabs = await ext.tabs.query({ url: "https://fantasy.premierleague.com/*" });
   const tokens = new Set();
   for (const tab of tabs) {
     try {
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanStorage });
+      const [res] = await ext.scripting.executeScript({ target: { tabId: tab.id }, func: scanStorage });
       for (const t of res?.result ?? []) tokens.add(t);
     } catch {
       /* tab not scriptable (loading, discarded) */
     }
   }
   if (!tokens.size) return [];
-  const saved = await chrome.runtime.sendMessage({ type: "save", tokens: [...tokens] });
+  const saved = await ext.runtime.sendMessage({ type: "save", tokens: [...tokens] });
   return (saved ?? []).filter(Boolean);
 }
 
@@ -136,15 +139,35 @@ async function copy() {
 async function remove() {
   const a = selected();
   if (!a) return;
-  await chrome.runtime.sendMessage({ type: "remove", entryId: a.entryId });
+  await ext.runtime.sendMessage({ type: "remove", entryId: a.entryId });
   delete accounts[a.entryId];
   const left = render();
   setStatus(left.length ? `Removed team ${a.entryId}` : "No saved accounts", "");
 }
 
+// Firefox treats MV3 host permissions as optional: the user can withhold them
+// at install or revoke them later, which silently stops capture and auto-fill.
+function requiredOrigins() {
+  const m = ext.runtime.getManifest();
+  return [...(m.host_permissions ?? []), ...(m.content_scripts ?? []).flatMap((c) => c.matches)];
+}
+
+async function ensureAccess() {
+  const origins = requiredOrigins();
+  if (await ext.permissions.contains({ origins })) return true;
+  $("grant").hidden = false;
+  setStatus("Needs site access", "err");
+  // request() must run straight from the click, with no await before it
+  $("grant-btn").addEventListener("click", () => {
+    ext.permissions.request({ origins }).then((ok) => ok && location.reload());
+  });
+  return false;
+}
+
 async function main() {
   $("app-link").href = APP_URL;
-  $("open-fpl").addEventListener("click", () => chrome.tabs.create({ url: FPL_URL }));
+  if (!(await ensureAccess())) return;
+  $("open-fpl").addEventListener("click", () => ext.tabs.create({ url: FPL_URL }));
   $("copy").addEventListener("click", copy);
   $("remove").addEventListener("click", remove);
   $("account").addEventListener("change", () => {
@@ -152,12 +175,12 @@ async function main() {
     setStatus(`${Object.keys(accounts).length} saved account(s)`, "");
   });
 
-  const { autoSync = true } = await chrome.storage.local.get("autoSync");
+  const { autoSync = true } = await ext.storage.local.get("autoSync");
   $("auto-sync").checked = autoSync;
-  $("auto-sync").addEventListener("change", (e) => chrome.storage.local.set({ autoSync: e.target.checked }));
+  $("auto-sync").addEventListener("change", (e) => ext.storage.local.set({ autoSync: e.target.checked }));
 
   const fromTabs = await scanTabs();
-  ({ accounts = {} } = await chrome.storage.local.get("accounts"));
+  ({ accounts = {} } = await ext.storage.local.get("accounts"));
   const current = fromTabs.find(isLive);
   const list = render(current?.entryId);
 

@@ -9,11 +9,18 @@ const DIFFICULTY: Record<number, string> = {
   5: "bg-red-700 text-white",
 };
 
-export function FixtureStrip({ fixtures }: { fixtures: CompareFixture[] }) {
+export function FixtureStrip({
+  fixtures,
+  wrap = true,
+}: {
+  fixtures: CompareFixture[];
+  /** false keeps the chips on one line (e.g. inside a table cell) */
+  wrap?: boolean;
+}) {
   if (!fixtures.length)
     return <span className="text-muted text-xs">No upcoming fixtures</span>;
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className={`flex gap-1 ${wrap ? "flex-wrap" : "whitespace-nowrap"}`}>
       {fixtures.map((f, i) => (
         <span
           key={`${f.event}-${i}`}

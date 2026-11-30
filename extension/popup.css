@@ -65,3 +65,6 @@ select {
   margin-bottom: 4px;
 }
 .toggle { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; }
+.grant { margin: 6px 0 10px; }
+.grant p { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.grant button { width: 100%; }

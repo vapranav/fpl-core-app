@@ -19,6 +19,10 @@ export interface PlayerStats {
   defensive_contribution: number | null;
   ict_index: number | null;
   points_per_game: number | null;
+  // per-90 rates from season totals (players list only)
+  expected_goals_per_90?: number | null;
+  expected_assists_per_90?: number | null;
+  ict_index_per_90?: number | null;
 }
 
 export interface Player {
@@ -61,6 +65,8 @@ export interface PlayersQuery {
   order?: string;
   limit?: string;
   offset?: string;
+  /** "per90" shows xG, xA and ICT as per-90 rates (UI only, not sent to the API) */
+  view?: string;
 }
 
 export function badgeUrl(teamCode: number): string {
@@ -82,7 +88,7 @@ export function getHealth(): Promise<{
 
 export function getPlayers(q: PlayersQuery): Promise<PlayersResponse> {
   const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(q)) if (v) qs.set(k, v);
+  for (const [k, v] of Object.entries(q)) if (v && k !== "view") qs.set(k, v);
   return get(`/api/players?${qs.toString()}`);
 }
 
@@ -666,6 +672,40 @@ export function getLeagueOverlap(
   return getLive(
     `/api/leagues/${leagueId}/overlap?entry=${entryId}${gw ? `&gw=${gw}` : ""}`,
   );
+}
+
+export interface SwingPlayer {
+  element: number;
+  web_name: string;
+  /** rival's multiplier − yours (captain 2, starter 1, bench 0) */
+  net_multiplier: number;
+  ep: number;
+  /** net_multiplier × ep: + favours the rival, − favours you */
+  contribution: number;
+}
+
+export interface StrikingMember {
+  entry: number;
+  /** rival's expected points edge over you next gameweek */
+  mu: number;
+  sigma: number;
+  swing: SwingPlayer[];
+}
+
+export interface LeagueStriking {
+  league_id: number;
+  entry_id: number;
+  next_gw: number;
+  /** gameweek whose squads stand in for next gameweek's (still private) */
+  picks_gw: number;
+  members: StrikingMember[];
+}
+
+export function getLeagueStriking(
+  leagueId: number,
+  entryId: number,
+): Promise<LeagueStriking> {
+  return getLive(`/api/leagues/${leagueId}/striking?entry=${entryId}`);
 }
 
 // ---- price changes (official FPL API, live) ---------------------------------

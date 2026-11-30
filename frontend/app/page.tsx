@@ -13,6 +13,20 @@ import {
 // `next build`, which fails in CI/Docker where no API is reachable
 export const dynamic = "force-dynamic";
 
+// features built around the connected manager's own team
+const PERSONAL = [
+  {
+    href: "/my-team",
+    title: "My Team",
+    desc: "Your squad on the pitch with gameweek points. Add your FPL token to see selling prices, free transfers, chips left and transfer suggestions.",
+  },
+  {
+    href: "/leagues",
+    title: "Mini-leagues",
+    desc: "Standings with each rival's striking distance, season comparison charts and squad overlap. Heart the leagues you check most to pin them to the top.",
+  },
+];
+
 const FEATURES = [
   {
     href: "/players",
@@ -27,7 +41,12 @@ const FEATURES = [
   {
     href: "/prices",
     title: "Price change predictions",
-    desc: "FPL's own rise and drop predictions with a countdown to the next update — your squad highlighted.",
+    desc: "FPL's own rise and drop predictions with a countdown to the next update. Players you own are tagged 'Yours'.",
+  },
+  {
+    href: "/fdr",
+    title: "Fixture difficulty",
+    desc: "FPL's difficulty rating for every team, gameweek by gameweek, with head-to-head history for each fixture.",
   },
   {
     href: "/differentials",
@@ -37,7 +56,7 @@ const FEATURES = [
   {
     href: "/rotation",
     title: "Rotation & fatigue radar",
-    desc: "Who played a midweek cup or European match — and how many minutes it usually costs them at the weekend.",
+    desc: "Who played a midweek cup or European match — and how many minutes it usually costs them at the weekend. Your own players are tagged.",
   },
   {
     href: "/matches",
@@ -107,18 +126,15 @@ export default async function HomePage() {
         )}
       </section>
 
-      <section className="mb-10 grid gap-3 sm:grid-cols-3">
+      <section className="mb-3 grid gap-3 sm:grid-cols-2">
+        {PERSONAL.map((f) => (
+          <FeatureCard key={f.href} {...f} />
+        ))}
+      </section>
+
+      <section className="mb-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FEATURES.map((f) => (
-          <Link
-            key={f.href}
-            href={f.href}
-            className="group border-border bg-surface hover:border-accent rounded-lg border p-5 transition-colors"
-          >
-            <h2 className="font-display group-hover:text-accent text-lg font-semibold">
-              {f.title}
-            </h2>
-            <p className="text-muted mt-1.5 text-sm">{f.desc}</p>
-          </Link>
+          <FeatureCard key={f.href} {...f} />
         ))}
       </section>
 
@@ -200,5 +216,27 @@ export default async function HomePage() {
         </section>
       </div>
     </main>
+  );
+}
+
+function FeatureCard({
+  href,
+  title,
+  desc,
+}: {
+  href: string;
+  title: string;
+  desc: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group border-border bg-surface hover:border-accent rounded-lg border p-5 transition-colors"
+    >
+      <h2 className="font-display group-hover:text-accent text-lg font-semibold">
+        {title}
+      </h2>
+      <p className="text-muted mt-1.5 text-sm">{desc}</p>
+    </Link>
   );
 }
