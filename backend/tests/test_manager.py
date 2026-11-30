@@ -185,7 +185,9 @@ def test_manager_team_live_points_for_pitch(client):
 def test_manager_team_gw_points_from_live_feed(client):
     # entry_history lags mid-gameweek; with every pick in the live feed the
     # totals are summed from it (captain x2, bench at multiplier 0)
-    live = {"elements": [*LIVE["elements"], {"id": 999, "stats": {"total_points": 2, "minutes": 60}}]}
+    live = {
+        "elements": [*LIVE["elements"], {"id": 999, "stats": {"total_points": 2, "minutes": 60}}]
+    }
     with mock.patch("app.routers.get_event_live", return_value=live):
         data = client.get("/api/manager/123456/team").json()
     assert data["gw_points"] == 18  # 9 x 2 + 0
