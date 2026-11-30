@@ -67,9 +67,15 @@ body {
   animation: chart-dot-fade 300ms ease-out 600ms both;
 }
 
+/* content that replaces a loading placeholder */
+.fade-in {
+  animation: chart-dot-fade 250ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chart-line-draw,
-  .chart-dot-fade {
+  .chart-dot-fade,
+  .fade-in {
     animation: none;
   }
 }
