@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DidYouKnow, SeasonAwards } from "@/components/league-awards";
 import { LeagueInsights } from "@/components/league-insights";
 import { StandingsTable } from "@/components/standings-table";
 import {
@@ -46,6 +47,8 @@ export default async function LeaguePage({
         <p className="text-muted text-sm">Classic league · page {data.page}</p>
       </header>
 
+      <DidYouKnow leagueId={leagueId} />
+
       <StandingsTable leagueId={leagueId} rows={data.standings} />
 
       <nav className="mt-4 flex items-center justify-between text-sm">
@@ -69,6 +72,8 @@ export default async function LeaguePage({
           )}
         </div>
       </nav>
+
+      <SeasonAwards leagueId={leagueId} />
 
       <LeagueInsights leagueId={leagueId} />
     </main>
