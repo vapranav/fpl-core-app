@@ -63,6 +63,11 @@ def get_entry_history(entry_id: int) -> dict | None:
     return _cached_get(f"/entry/{entry_id}/history/", ttl=300)
 
 
+def get_transfers(entry_id: int) -> list[dict] | None:
+    """Every transfer a manager has made this season, newest first."""
+    return _cached_get(f"/entry/{entry_id}/transfers/", ttl=300)
+
+
 def get_picks(entry_id: int, gw: int) -> dict | None:
     return _cached_get(f"/entry/{entry_id}/event/{gw}/picks/", ttl=60)
 

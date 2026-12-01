@@ -1,6 +1,7 @@
 """API routers."""
 
 import logging
+import time
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
@@ -9,6 +10,7 @@ from sqlalchemy import asc, case, desc, func, select
 from sqlalchemy.orm import Session
 
 from . import h2h, h2h_points
+from .awards import Member, build_awards, build_facts, with_changes
 from .compare import build_player
 from .config import settings
 from .db import get_db
@@ -28,6 +30,7 @@ from .fpl_client import (
     get_my_team,
     get_picks,
     get_price_change_history,
+    get_transfers,
     save_my_team,
 )
 from .leagues import (
@@ -1380,6 +1383,71 @@ def league_striking(
             for r, pk in rivals
         ],
     }
+
+
+AWARDS_TTL = 900  # seconds; awards fan out ~members x GWs picks requests
+_awards_cache: dict[tuple[int, int], tuple[float, dict]] = {}
+
+
+@api.get("/leagues/{league_id}/awards")
+def league_awards(
+    league_id: int,
+    limit: int = Query(DEFAULT_HISTORY_MEMBERS, ge=1, le=MAX_MEMBERS),
+    db: Session = Depends(get_db),
+):
+    """Season awards and "did you know?" facts for the league's top members
+    (see app/awards.py). Each award notes whose it was after last GW."""
+    hit = _awards_cache.get((league_id, limit))
+    if hit and time.monotonic() - hit[0] < AWARDS_TTL:
+        return hit[1]
+
+    rows = _league_rows(league_id, limit)
+    ids = [r["entry"] for r in rows]
+    histories = fan_out(get_entry_history, ids)
+    transfers = fan_out(get_transfers, ids)
+    members = [
+        Member(r["entry"], r["entry_name"], r["player_name"], h, t or [])
+        for r, h, t in zip(rows, histories, transfers, strict=True)
+        if h and h.get("current")
+    ]
+    gws = sorted({g["event"] for m in members for g in m.history["current"]})
+    if not gws:
+        result = {"league_id": league_id, "gw": None, "awards": [], "facts": []}
+        _awards_cache[(league_id, limit)] = (time.monotonic(), result)
+        return result
+
+    jobs = [(m, g) for m in members for g in gws]
+    for (m, g), pk in zip(jobs, fan_out(lambda j: get_picks(j[0].entry, j[1]), jobs), strict=True):
+        if pk:
+            m.picks[g] = pk
+    live = {
+        g: {e["id"]: e.get("stats", {}) for e in (d or {}).get("elements", [])}
+        for g, d in zip(gws, fan_out(get_event_live, gws), strict=True)
+    }
+    elements = {p["element"] for m in members for pk in m.picks.values() for p in pk["picks"]}
+    elements |= {t[k] for m in members for t in m.transfers for k in ("element_in", "element_out")}
+    names = {el: p["web_name"] for el, p in _player_names(elements, db).items()}
+    try:
+        _, boot = get_bootstrap()
+        averages = {
+            e["id"]: e["average_entry_score"]
+            for e in boot.get("events", [])
+            if e.get("average_entry_score")
+        }
+    except (httpx.HTTPError, KeyError, TypeError):
+        averages = {}
+
+    last = gws[-1]
+    awards = build_awards(members, live, names, last, averages)
+    previous = build_awards(members, live, names, last - 1, averages) if len(gws) > 1 else []
+    result = {
+        "league_id": league_id,
+        "gw": last,
+        "awards": with_changes(awards, previous),
+        "facts": build_facts(members, live, names, last),
+    }
+    _awards_cache[(league_id, limit)] = (time.monotonic(), result)
+    return result
 
 
 def _season_points(elements: set[int], db: Session) -> dict[int, list[float]]:

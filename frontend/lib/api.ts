@@ -1135,3 +1135,45 @@ export function getPlayerCompare(
 ): Promise<{ season: string | null; players: ComparePlayer[] }> {
   return getLive(`/api/compare?${ids.map((id) => `ids=${id}`).join("&")}`);
 }
+
+export interface AwardWinner {
+  entry: number;
+  player_name: string;
+  entry_name: string;
+  /** what earned it, e.g. "GW2 · Bench Boost" */
+  detail: string;
+}
+
+export interface LeagueAward {
+  key: string;
+  emoji: string;
+  title: string;
+  blurb: string;
+  value: string;
+  /** everyone tied for it */
+  winners: AwardWinner[];
+  /** who held it after last GW, when that has changed */
+  previous: { entry: number; player_name: string }[] | null;
+  /** first awarded this GW */
+  is_new: boolean;
+}
+
+export interface LeagueAwards {
+  league_id: number;
+  gw: number | null;
+  awards: LeagueAward[];
+  facts: string[];
+}
+
+// the awards grid and the "did you know?" strip share one request per league
+const awardsRequests = new Map<number, Promise<LeagueAwards>>();
+
+export function getLeagueAwards(leagueId: number): Promise<LeagueAwards> {
+  let req = awardsRequests.get(leagueId);
+  if (!req) {
+    req = getLive<LeagueAwards>(`/api/leagues/${leagueId}/awards`);
+    req.catch(() => awardsRequests.delete(leagueId));
+    awardsRequests.set(leagueId, req);
+  }
+  return req;
+}
