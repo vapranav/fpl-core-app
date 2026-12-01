@@ -4,10 +4,11 @@ import logging
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import asc, case, desc, func, select
 from sqlalchemy.orm import Session
 
-from . import h2h
+from . import h2h, h2h_points
 from .compare import build_player
 from .config import settings
 from .db import get_db
@@ -15,6 +16,7 @@ from .etl import refresh
 from .fdr import build_fdr
 from .fpl_client import (
     FplAuthError,
+    FplRejected,
     get_bootstrap,
     get_element_summary,
     get_entry,
@@ -26,6 +28,7 @@ from .fpl_client import (
     get_my_team,
     get_picks,
     get_price_change_history,
+    save_my_team,
 )
 from .leagues import (
     DEFAULT_HISTORY_MEMBERS,
@@ -884,6 +887,26 @@ def manager_profile(entry_id: int, db: Session = Depends(get_db)):
     }
 
 
+@api.get("/manager/{entry_id}/history")
+def manager_history(entry_id: int):
+    """A manager's season, gameweek by gameweek: points, transfers and hits,
+    plus the chips they played."""
+    history = _upstream(get_entry_history, entry_id)
+    if history is None:
+        raise HTTPException(404, "manager not found")
+    try:  # each gameweek's average score across all managers, if FPL answers
+        _, boot = get_bootstrap()
+        averages = {e["id"]: e.get("average_entry_score") for e in boot.get("events", [])}
+    except (httpx.HTTPError, KeyError, TypeError) as e:
+        logging.getLogger("fpl.leagues").warning("gameweek averages unavailable: %s", e)
+        averages = {}
+    return {
+        "entry_id": entry_id,
+        "series": [{**g, "average": averages.get(g["event"])} for g in member_series(history)],
+        "chips": chips_used(history),
+    }
+
+
 @api.get("/manager/{entry_id}/team")
 def manager_team(entry_id: int, gw: int | None = None, db: Session = Depends(get_db)):
     """A manager's picks for a GW, enriched with our player data."""
@@ -1021,8 +1044,18 @@ def manager_my_team(entry_id: int, token: str = Depends(_fpl_token), db: Session
     data = _authed(get_my_team, entry_id, token)
     if data is None:
         raise HTTPException(404, "manager not found")
+    return _my_team_view(entry_id, data, db)
 
+
+def _my_team_view(entry_id: int, data: dict, db: Session) -> dict:
     by_id = _squad_players(db, [p["element"] for p in data.get("picks", [])])
+    # FPL's expected points for the next GW; optional, so a bootstrap hiccup
+    # doesn't break the private view
+    try:
+        _, boot = get_bootstrap()
+    except httpx.HTTPError:
+        boot = {}
+    ep = expected_points(boot) if boot else {}
     picks = []
     for pick in sorted(data.get("picks", []), key=lambda p: p["position"]):
         p, st, team_name, team_short = by_id.get(pick["element"], (None, None, None, None))
@@ -1044,12 +1077,14 @@ def manager_my_team(entry_id: int, token: str = Depends(_fpl_token), db: Session
                 "total_points": st.total_points if st else None,
                 "selling_price": _money(pick.get("selling_price")),
                 "purchase_price": _money(pick.get("purchase_price")),
+                "ep_next": ep.get(pick["element"]),
             }
         )
 
     t = data.get("transfers") or {}
     return {
         "entry_id": entry_id,
+        "next_event": next_gameweek(boot) if boot else None,
         "picks": picks,
         "transfers": {
             "free": t.get("limit"),  # None while unlimited (wildcard / free hit)
@@ -1071,6 +1106,98 @@ def manager_my_team(entry_id: int, token: str = Depends(_fpl_token), db: Session
             for c in data.get("chips", [])
         ],
     }
+
+
+class LineupPick(BaseModel):
+    element: int
+    position: int = Field(ge=1, le=15)  # 1-11 starting XI, 12-15 bench in order
+    is_captain: bool = False
+    is_vice_captain: bool = False
+
+
+class Lineup(BaseModel):
+    picks: list[LineupPick] = Field(min_length=15, max_length=15)
+
+
+# FPL element_type -> (name, min in the XI, max in the XI)
+_XI_LIMITS = {
+    1: ("goalkeeper", 1, 1),
+    2: ("defender", 3, 5),
+    3: ("midfielder", 2, 5),
+    4: ("forward", 1, 3),
+}
+# chips FPL's my-team endpoint carries (wildcard / free hit go with transfers)
+_LINEUP_CHIPS = {"bboost", "3xc"}
+
+
+def lineup_problems(picks: list[LineupPick], squad: set[int], types: dict[int, int]) -> list[str]:
+    """Why a lineup would be rejected (empty when valid)."""
+    problems = []
+    if {p.element for p in picks} != squad:
+        problems.append("the lineup must be exactly your current 15 players")
+    if sorted(p.position for p in picks) != list(range(1, 16)):
+        problems.append("positions must be 1-15, each used once")
+    captains = [p for p in picks if p.is_captain]
+    vices = [p for p in picks if p.is_vice_captain]
+    if len(captains) != 1 or len(vices) != 1:
+        problems.append("pick exactly one captain and one vice-captain")
+    elif captains[0].element == vices[0].element:
+        problems.append("the captain and vice-captain must be different players")
+    elif captains[0].position > 11 or vices[0].position > 11:
+        problems.append("the captain and vice-captain must be in the starting XI")
+    if problems:
+        return problems
+    xi = [types.get(p.element) for p in picks if p.position <= 11]
+    for t, (name, lo, hi) in _XI_LIMITS.items():
+        n = xi.count(t)
+        if not lo <= n <= hi:
+            problems.append(
+                f"the starting XI needs {lo}-{hi} {name}s (has {n})"
+                if lo != hi
+                else f"the starting XI needs exactly {lo} {name} (has {n})"
+            )
+    first_bench = next(p for p in picks if p.position == 12)
+    if types.get(first_bench.element) != 1:
+        problems.append("the first bench slot is for the substitute goalkeeper")
+    return problems
+
+
+@api.post("/manager/{entry_id}/my-team")
+def save_manager_my_team(
+    entry_id: int,
+    lineup: Lineup,
+    token: str = Depends(_fpl_token),
+    db: Session = Depends(get_db),
+):
+    """Save the starting XI, bench order, captain and vice-captain for the next
+    deadline on the manager's real FPL team (FPL's Pick Team). Transfers and
+    chips are not changed; an active Bench Boost / Triple Captain is kept."""
+    current = _authed(get_my_team, entry_id, token)
+    if current is None:
+        raise HTTPException(404, "manager not found")
+    _, boot = _upstream(get_bootstrap)
+    types = {e["id"]: e["element_type"] for e in boot["elements"]}
+    squad = {p["element"] for p in current.get("picks", [])}
+    problems = lineup_problems(lineup.picks, squad, types)
+    if problems:
+        raise HTTPException(422, "; ".join(problems))
+
+    chip = next(
+        (
+            c["name"]
+            for c in current.get("chips", [])
+            if c.get("is_pending") and c.get("name") in _LINEUP_CHIPS
+        ),
+        None,
+    )
+    picks = [p.model_dump() for p in sorted(lineup.picks, key=lambda p: p.position)]
+    try:
+        _authed(save_my_team, entry_id, token, picks, chip)
+    except FplRejected as e:
+        raise HTTPException(400, f"FPL rejected the lineup: {e.message}") from e
+    # re-read rather than trust the POST's echo, so the view matches FPL exactly
+    saved = _authed(get_my_team, entry_id, token)
+    return _my_team_view(entry_id, saved or current, db)
 
 
 def _live_stats(gw: int) -> dict[int, dict]:
@@ -1423,6 +1550,62 @@ def head_to_head(
         "matches": matches,
         "summary": {"played": len(matches), **summary},
         "source": "football-data.co.uk",
+    }
+
+
+@api.get("/h2h/players")
+def head_to_head_players(
+    team: int = Query(..., gt=0, description="FPL team id"),
+    opponent: int = Query(..., gt=0, description="FPL team id"),
+    limit: int = Query(6, ge=1, le=12, description="meetings to count"),
+    top: int = Query(10, ge=1, le=30),
+):
+    """Top FPL point scorers across the last Premier League meetings of two
+    clubs (FPL per-fixture points exist from 2016-17)."""
+    if team == opponent:
+        raise HTTPException(400, "pick two different teams")
+    _, boot = _upstream(get_bootstrap)
+    teams = {t["id"]: t for t in boot["teams"]}
+    if team not in teams or opponent not in teams:
+        raise HTTPException(404, "team not found")
+    me, opp = teams[team], teams[opponent]
+    found = h2h_points.current_meetings(
+        boot, _upstream(get_fixtures), team, opponent, lambda gw: _upstream(get_event_live, gw)
+    )
+    found.sort(key=lambda m: m["kickoff_time"] or "", reverse=True)
+    current = h2h.season_label(h2h.current_season_start())
+    found = [{**m, "season": current} for m in found][:limit]
+    try:
+        found += h2h_points.past_meetings(me["code"], opp["code"], limit - len(found))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"FPL points archive unavailable: {e}") from e
+
+    current = {e["code"]: e for e in boot["elements"]}
+    players = []
+    for p in h2h_points.top_scorers(found, top):
+        now = current.get(p["player_code"])
+        players.append(
+            {
+                **p,
+                "name": now["web_name"] if now else p["name"],  # today's spelling
+                "player_id": now["id"] if now else None,
+                # 110x140 has the best CDN coverage
+                "photo_url": player_photo_url(p["player_code"], "110x140"),
+            }
+        )
+
+    def side(t):
+        return {"id": t["id"], "code": t["code"], "name": t["name"], "short_name": t["short_name"]}
+
+    return {
+        "team": side(me),
+        "opponent": side(opp),
+        "meetings": [
+            {k: m[k] for k in ("season", "kickoff_time", "home_code", "away_code")}
+            | {"home_score": m["home_score"], "away_score": m["away_score"]}
+            for m in found
+        ],
+        "players": players,
     }
 
 

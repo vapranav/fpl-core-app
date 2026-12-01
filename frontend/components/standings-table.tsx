@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useEntryId } from "./entry-id";
 import { Toggle, useLoad } from "./league-insights";
@@ -13,6 +14,7 @@ import {
 import {
   type PairStats,
   STRIKE_THRESHOLD,
+  combineStats,
   pairStats,
   strikingReach,
   swapChance,
@@ -42,7 +44,7 @@ export function StandingsTable({
         <Toggle value={view} options={VIEWS} onChange={setView} />
       </div>
       {view === "table" ? (
-        <StandingsGrid rows={rows} own={own} />
+        <StandingsGrid leagueId={leagueId} rows={rows} own={own} />
       ) : (
         <GapChart leagueId={leagueId} rows={rows} own={own} />
       )}
@@ -50,10 +52,16 @@ export function StandingsTable({
   );
 }
 
+/** A team's season page, remembering which league it was opened from. */
+export const managerHref = (entry: number, leagueId: number) =>
+  `/managers/${entry}?league=${leagueId}`;
+
 function StandingsGrid({
+  leagueId,
   rows,
   own,
 }: {
+  leagueId: number;
   rows: LeagueStandingRow[];
   own: number | null;
 }) {
@@ -104,7 +112,13 @@ function StandingsGrid({
                   </span>
                 </td>
                 <td className="px-3 py-1.5">
-                  {r.entry_name}
+                  <Link
+                    href={managerHref(r.entry, leagueId)}
+                    className="hover:underline"
+                    title="Open this team's season: points, transfers and chips each gameweek"
+                  >
+                    {r.entry_name}
+                  </Link>
                   {/* no Manager / Team ID columns on phones: show the ID here */}
                   <span className="text-muted block text-xs font-normal sm:hidden">
                     ID <TeamId id={r.entry} />
@@ -148,12 +162,6 @@ const fmt = (n: number) => n.toLocaleString("en-GB");
 const fmtChance = (p: number) =>
   p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`;
 
-type Model = "squads" | "history";
-const MODELS: { key: Model; label: string }[] = [
-  { key: "squads", label: "Squads" },
-  { key: "history", label: "History" },
-];
-
 const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}`;
 
 /** "Salah ×2 +12.4": a differential and how much it favours them (+) or you (−). */
@@ -171,9 +179,9 @@ const GAP_COLS =
  * With your team connected and on this page, a dashed line marks you, and each
  * rival's row shades the reach the chaser has next gameweek (≥5% chance): a
  * dot inside it is in striking distance, either to pass you or for you to pass.
- * Two models for next week's points swing: "Squads" projects it from the
- * players you don't share (FPL expected points), "History" from how much your
- * weekly scores have differed this season.
+ * Next week's points swing blends two estimates: the players you don't
+ * share (FPL expected points) and how much your weekly scores have differed
+ * this season. Either one alone is used if the other can't load.
  */
 function GapChart({
   leagueId,
@@ -185,44 +193,43 @@ function GapChart({
   own: number | null;
 }) {
   const me = own === null ? undefined : rows.find((r) => r.entry === own);
-  const [model, setModel] = useState<Model>("squads");
-  const history = useLoad(
-    me && model === "history" ? `${leagueId}:${me.entry}` : null,
-    () => getLeagueHistory(leagueId, me!.entry),
-  );
+  const key = me ? `${leagueId}:${me.entry}` : null;
+  const history = useLoad(key, () => getLeagueHistory(leagueId, me!.entry));
+  const striking = useLoad(key, () => getLeagueStriking(leagueId, me!.entry));
+
   const series = new Map(
     history?.ok ? history.data.members.map((m) => [m.entry, m.series]) : [],
   );
   const mine = me ? series.get(me.entry) : undefined;
-
-  const striking = useLoad(
-    me && model === "squads" ? `${leagueId}:${me.entry}` : null,
-    () => getLeagueStriking(leagueId, me!.entry),
+  const squadStats = new Map(
+    striking?.ok ? striking.data.members.map((m) => [m.entry, m]) : [],
   );
 
-  // entry -> next-GW swing stats under the chosen model, plus hover detail
-  const swings = new Map<number, { stats: PairStats; detail: string }>();
-  if (model === "history" && mine) {
-    for (const [entry, theirs] of series) {
-      const stats = entry === me?.entry ? null : pairStats(mine, theirs);
-      if (stats)
-        swings.set(entry, {
-          stats,
-          detail: `weekly swing ±${Math.round(stats.sigma)} pts over ${stats.n} GWs`,
-        });
-    }
+  // entry -> next-GW swing stats (squads + history blended), plus hover detail
+  const swings = new Map<number, { stats: PairStats; detail: string[] }>();
+  for (const r of rows) {
+    if (!me || r.entry === me.entry) continue;
+    const theirs = series.get(r.entry);
+    const hist = mine && theirs ? pairStats(mine, theirs) : null;
+    const sq = squadStats.get(r.entry);
+    const stats = combineStats(
+      sq ? { mu: sq.mu, sigma: sq.sigma, n: 0 } : null,
+      hist,
+    );
+    if (!stats) continue;
+    const detail: string[] = [];
+    if (sq && striking?.ok)
+      detail.push(
+        `GW${striking.data.picks_gw} squads: ${signed(sq.mu)} ±${Math.round(sq.sigma)}${
+          sq.swing.length ? ` (${sq.swing.map(swingLabel).join(", ")})` : ""
+        }`,
+      );
+    if (hist)
+      detail.push(
+        `season form: ${signed(hist.mu)} ±${Math.round(hist.sigma)} over ${hist.n} GWs`,
+      );
+    swings.set(r.entry, { stats, detail });
   }
-  if (model === "squads" && striking?.ok) {
-    const { picks_gw } = striking.data;
-    for (const m of striking.data.members)
-      swings.set(m.entry, {
-        stats: { mu: m.mu, sigma: m.sigma, n: 0 },
-        detail: `GW${picks_gw} squads: they expect ${signed(m.mu)} vs you, ±${Math.round(
-          m.sigma,
-        )}${m.swing.length ? ` · ${m.swing.map(swingLabel).join(", ")}` : ""}`,
-      });
-  }
-  const loaded = model === "history" ? history : striking;
 
   if (rows.length === 0) return null;
   const top = rows[0];
@@ -231,51 +238,37 @@ function GapChart({
   const topLabel = top.rank === 1 ? "1st" : `#${top.rank}`;
   const myGap = me ? top.total - me.total : null;
 
+  const squadsOk = striking?.ok === true;
+  const historyOk = history?.ok === true;
+  const nextGw = striking?.ok ? `GW${striking.data.next_gw}` : "next gameweek";
   let note: string;
   if (own === null)
     note = "Connect your team to see who's within striking distance of you.";
   else if (!me)
     note =
       "You're not on this page of the standings — striking distance shows on the page you're on.";
-  else if (!loaded)
+  else if (!striking || !history) note = "Loading striking distance…";
+  else if (!squadsOk && !historyOk)
     note =
-      model === "squads"
-        ? "Loading squads for striking distance…"
-        : "Loading season histories for striking distance…";
-  else if (!loaded.ok)
-    note =
-      model === "squads"
-        ? "Couldn't load squads, so striking distance isn't shown — try History."
-        : "Couldn't load season histories, so striking distance isn't shown.";
+      "Couldn't load squads or season histories, so striking distance isn't shown.";
   else
-    note = `Swap = how likely you and they swap places in GW${
-      striking?.ok ? striking.data.next_gw : "next"
-    }. ${
-      model === "squads"
-        ? `Squads: expected points (FPL's ep_next) of the players you don't share, using each manager's GW${
-            striking?.ok ? striking.data.picks_gw : ""
-          } team (next week's picks stay private until the deadline; chips and transfers aren't known).`
-        : "History: how much your weekly scores have differed this season (hits included)."
-    } The shaded band is the chaser's reach at ≥5%: a dot inside it is in striking distance.`;
+    note = `Swap = how likely you and they swap places in ${nextGw}, from ${
+      squadsOk && historyOk
+        ? "the players you don't share (FPL expected points) blended with how your weekly scores have differed this season"
+        : squadsOk
+          ? "the players you don't share (FPL expected points); season histories didn't load"
+          : "how your weekly scores have differed this season; squads didn't load"
+    }. The shaded band is the chaser's reach at ≥5%: a dot inside it is in striking distance.`;
 
   return (
     <div>
-      {me && (
-        <div className="text-muted mb-2 flex items-center justify-end gap-2 text-xs">
-          <span>Striking distance from</span>
-          <Toggle value={model} options={MODELS} onChange={setModel} />
-        </div>
-      )}
       <div className="border-border bg-surface rounded-lg border text-sm tabular-nums">
         <div
           className={`${GAP_COLS} bg-background text-muted rounded-t-lg py-2 text-xs font-medium`}
         >
           <span>Rank</span>
           <span>Team</span>
-          <span className="flex justify-between">
-            <span>{topLabel}</span>
-            <span>−{fmt(maxGap)}</span>
-          </span>
+          <span>Gap to {topLabel}</span>
           <span className="text-right">Behind {topLabel}</span>
           <span className="hidden text-right sm:block">To above</span>
           <span
@@ -316,7 +309,7 @@ function GapChart({
           if (swing && chance !== null)
             title += `\n${fmtChance(chance)} chance ${
               lead >= 0 ? "they pass you" : "you pass them"
-            } next GW (${swing.detail})`;
+            } next GW\n${swing.detail.join("\n")}`;
 
           return (
             <div
@@ -327,7 +320,12 @@ function GapChart({
               }`}
             >
               <span>{r.rank}</span>
-              <span className="truncate">{r.entry_name}</span>
+              <Link
+                href={managerHref(r.entry, leagueId)}
+                className="truncate hover:underline"
+              >
+                {r.entry_name}
+              </Link>
               <div className="relative h-4">
                 {/* chaser's reach next GW */}
                 {band && band.to > band.from && (
@@ -385,6 +383,17 @@ function GapChart({
             </div>
           );
         })}
+        {/* x-axis scale for the gap chart */}
+        <div
+          className={`${GAP_COLS} border-border text-muted border-t py-1.5 text-xs`}
+        >
+          <span />
+          <span />
+          <span className="flex justify-between">
+            <span>{topLabel}</span>
+            <span>−{fmt(maxGap)} pts</span>
+          </span>
+        </div>
       </div>
       <p className="text-muted mt-2 text-xs">{note}</p>
     </div>

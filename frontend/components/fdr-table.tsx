@@ -55,7 +55,7 @@ function Cell({
                   minute: "2-digit",
                 })}`
               : ""
-          }. Click for the last 6 meetings`}
+          }. Click for the last 6 meetings and top FPL scorers`}
           className={`focus-visible:ring-accent flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded px-1 text-xs font-semibold whitespace-nowrap transition hover:brightness-110 focus-visible:ring-2 focus-visible:outline-none ${
             FDR_STYLE[f.difficulty] ?? FDR_STYLE[3]
           } ${f.finished ? "opacity-50" : ""}`}

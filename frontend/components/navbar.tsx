@@ -4,10 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "./theme-toggle";
+import { TokenStatus } from "./token-status";
 
 const LINKS = [
   { href: "/", label: "Home" },
   { href: "/my-team", label: "My Team" },
+  { href: "/pick-team", label: "Pick Team" },
   { href: "/leagues", label: "Leagues" },
   { href: "/players", label: "Players" },
   { href: "/compare", label: "Compare" },
@@ -94,6 +96,7 @@ export function Navbar() {
             {LINKS.find((l) => l.href !== "/" && isActive(l.href))?.label}
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            <TokenStatus />
             <a
               href="https://github.com/vapranav/fpl-core-app"
               target="_blank"

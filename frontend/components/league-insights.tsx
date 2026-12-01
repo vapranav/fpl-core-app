@@ -180,7 +180,7 @@ function SeasonComparison({
 
 // ---- squad overlap ----------------------------------------------------------
 
-const CHIPS: Record<string, string> = {
+export const CHIPS: Record<string, string> = {
   bboost: "Bench Boost",
   "3xc": "Triple Captain",
   freehit: "Free Hit",
@@ -188,7 +188,7 @@ const CHIPS: Record<string, string> = {
   manager: "Assistant Manager",
 };
 
-const CHIP_SHORT: Record<string, string> = {
+export const CHIP_SHORT: Record<string, string> = {
   bboost: "BB",
   "3xc": "TC",
   freehit: "FH",

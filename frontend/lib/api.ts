@@ -562,6 +562,20 @@ export function getManagerProfile(entryId: number): Promise<ManagerProfile> {
   return getLive(`/api/manager/${entryId}`);
 }
 
+export interface ManagerGameweek extends MemberGameweek {
+  average: number | null; // that gameweek's average score across all managers
+}
+
+export interface ManagerHistory {
+  entry_id: number;
+  series: ManagerGameweek[];
+  chips: { name: string; event: number }[];
+}
+
+export function getManagerHistory(entryId: number): Promise<ManagerHistory> {
+  return getLive(`/api/manager/${entryId}/history`);
+}
+
 export function getManagerTeam(
   entryId: number,
   gw?: number,
@@ -593,6 +607,7 @@ export interface PrivatePick {
   total_points: number | null;
   selling_price: number | null; // £m
   purchase_price: number | null; // £m
+  ep_next: number | null; // FPL's expected points for the next gameweek
 }
 
 export interface PrivateChip {
@@ -606,6 +621,7 @@ export interface PrivateChip {
 
 export interface PrivateTeam {
   entry_id: number;
+  next_event: number | null;
   picks: PrivatePick[];
   transfers: {
     free: number | null; // null while unlimited (wildcard / free hit)
@@ -631,6 +647,33 @@ export function getPrivateTeam(
   return getLive(`/api/manager/${entryId}/my-team`, tokenHeader(token));
 }
 
+export interface LineupPick {
+  element: number;
+  position: number; // 1-11 starting XI, 12-15 bench in order
+  is_captain: boolean;
+  is_vice_captain: boolean;
+}
+
+/** Save the starting XI, bench order and armbands on the real FPL team. */
+export async function savePickTeam(
+  entryId: number,
+  token: string,
+  picks: LineupPick[],
+): Promise<PrivateTeam> {
+  const path = `/api/manager/${entryId}/my-team`;
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: { ...tokenHeader(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ picks }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    throw new ApiRequestError(res.status, path, detail);
+  }
+  return res.json();
+}
+
 export function getLeagueStandings(
   leagueId: number,
   page = 1,
@@ -651,6 +694,7 @@ export interface MemberGameweek {
   value: number | null; // tenths of £m
   bank: number | null;
   points_on_bench: number | null;
+  event_transfers: number | null;
   event_transfers_cost: number | null;
 }
 
@@ -942,6 +986,46 @@ export function getHeadToHead(
   limit = 6,
 ): Promise<HeadToHead> {
   return getLive(`/api/h2h?team=${team}&opponent=${opponent}&limit=${limit}`);
+}
+
+export interface H2HPlayer {
+  name: string;
+  player_code: number | null;
+  player_id: number | null; // current FPL element id, null if no longer in FPL
+  team_code: number | null; // side they played for in these meetings
+  photo_url: string | null;
+  points: number;
+  appearances: number;
+  minutes: number;
+  goals: number;
+  assists: number;
+}
+
+export interface H2HPointsMeeting {
+  season: string;
+  kickoff_time: string | null;
+  home_code: number;
+  away_code: number;
+  home_score: number;
+  away_score: number;
+}
+
+export interface HeadToHeadPlayers {
+  team: H2HSide;
+  opponent: H2HSide;
+  meetings: H2HPointsMeeting[];
+  players: H2HPlayer[];
+}
+
+/** Top FPL scorers across the last Premier League meetings (since 2016-17). */
+export function getHeadToHeadPlayers(
+  team: number,
+  opponent: number,
+  limit = 6,
+): Promise<HeadToHeadPlayers> {
+  return getLive(
+    `/api/h2h/players?team=${team}&opponent=${opponent}&limit=${limit}`,
+  );
 }
 
 // ---- player comparison (official FPL API + dataset snapshots) ----------------

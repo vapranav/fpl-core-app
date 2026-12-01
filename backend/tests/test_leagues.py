@@ -102,6 +102,8 @@ def _history(base):
                 "overall_rank": 900,
                 "value": 1005,
                 "bank": 5,
+                "event_transfers": 2,
+                "event_transfers_cost": 4,
             },
         ],
     }
@@ -334,3 +336,23 @@ def test_striking_errors(client):
     no_next = {**STRIKING_BOOT, "events": [{"id": 38, "is_next": False}]}
     with mock.patch("app.routers.get_bootstrap", return_value=(None, no_next)):
         assert client.get("/api/leagues/42/striking?entry=111").status_code == 404
+
+
+def test_manager_history(client):
+    data = client.get("/api/manager/222/history").json()
+    assert [g["points"] for g in data["series"]] == [22, 27]
+    assert (data["series"][1]["event_transfers"], data["series"][1]["event_transfers_cost"]) == (
+        2,
+        4,
+    )
+    assert data["chips"] == [{"name": "bboost", "event": 2}, {"name": "wildcard", "event": 4}]
+    # bootstrap is down in this fixture: averages degrade to None
+    assert data["series"][0]["average"] is None
+    assert client.get("/api/manager/999/history").status_code == 404
+
+
+def test_manager_history_gameweek_averages(client):
+    boot = {"events": [{"id": 1, "average_entry_score": 50}, {"id": 2, "average_entry_score": 41}]}
+    with mock.patch("app.routers.get_bootstrap", return_value=(None, boot)):
+        data = client.get("/api/manager/222/history").json()
+    assert [g["average"] for g in data["series"]] == [50, 41]

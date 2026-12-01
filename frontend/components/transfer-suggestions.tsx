@@ -214,13 +214,22 @@ export function TransferSuggestions() {
         )}
       </div>
       {state.status === "loading" ? (
-        <p className="text-muted text-sm">Checking your squad…</p>
+        <div
+          role="status"
+          className="text-muted flex min-h-32 flex-col items-center justify-center gap-2 text-sm"
+        >
+          <span
+            aria-hidden
+            className="border-border border-t-accent size-6 animate-spin rounded-full border-2"
+          />
+          Transfers loading…
+        </div>
       ) : state.status === "error" ? (
-        <p className="text-muted text-sm">
+        <p className="text-muted fade-in text-sm">
           Could not load suggestions from FPL — try again shortly.
         </p>
       ) : (
-        <>
+        <div className="fade-in space-y-3">
           {state.data.suggestions.length === 0 ? (
             <p className="text-muted text-sm">
               Nothing to act on: everyone is fit and nobody is being sold off.
@@ -252,7 +261,7 @@ export function TransferSuggestions() {
               </>
             )}
           </p>
-        </>
+        </div>
       )}
     </section>
   );

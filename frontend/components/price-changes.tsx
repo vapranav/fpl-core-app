@@ -544,8 +544,6 @@ export function PriceChanges() {
         </a>
       </header>
 
-      <TransferSuggestions />
-
       <div className="border-border bg-surface flex flex-wrap items-end justify-between gap-3 rounded-lg border p-4">
         <div>
           <p className="text-muted text-sm">Next price update in</p>
@@ -568,6 +566,8 @@ export function PriceChanges() {
           FPL refreshes predictions every ~15 minutes
         </p>
       </div>
+
+      <TransferSuggestions />
 
       {mine.size > 0 && <SquadSummary data={d} owned={mine} />}
 
