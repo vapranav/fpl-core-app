@@ -4,3 +4,5 @@ __pycache__/
 *.db
 .env
 .dev-certs/
+*.db-shm
+*.db-wal
