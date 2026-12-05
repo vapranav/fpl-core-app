@@ -1,3 +1,4 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -25,4 +26,9 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "pranav-d5",
+  project: "fpl-core-app-client",
+  // source-map upload needs SENTRY_AUTH_TOKEN (CI/prod only); quiet locally
+  silent: !process.env.CI,
+});

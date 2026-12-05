@@ -21,6 +21,19 @@ logging.basicConfig(
 )
 log = logging.getLogger("fpl.main")
 
+# Sentry before anything else can fail; no-op when SENTRY_DSN is unset
+if settings.sentry_dsn:
+    import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
+        # stdlib logging INFO+ -> Sentry Logs; exceptions still via FastAPI
+        integrations=[LoggingIntegration(level=logging.INFO, event_level=None)],
+    )
+    log.info("sentry enabled (trace sample rate %s)", settings.sentry_traces_sample_rate)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

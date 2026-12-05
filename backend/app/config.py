@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # if set, /api/admin/* requires header X-Admin-Token with this value
     admin_token: str = ""
 
+    # Sentry: unset = fully disabled (dev, previews, contributors)
+    sentry_dsn: str = ""
+    # 1.0 locally by default; prod sets SENTRY_TRACES_SAMPLE_RATE=0.1
+    sentry_traces_sample_rate: float = 1.0
+
     # LLM features (Claude). Bring your own key from console.anthropic.com;
     # without one, LLM-backed endpoints should report themselves unavailable.
     # SecretStr keeps the key out of logs and reprs: read it with
