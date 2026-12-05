@@ -143,7 +143,7 @@ export default async function PlayerPage({
   ];
 
   return (
-    <main className="mx-auto max-w-6xl p-4 sm:p-6">
+    <main className="mx-auto max-w-[min(100%,var(--container-6xl))] p-4 sm:p-6">
       <header className="mb-6">
         <Link href="/players" className="text-muted text-sm hover:underline">
           ← All players
@@ -303,42 +303,58 @@ export default async function PlayerPage({
       )}
 
       <section className="mb-8">
-        <h2 className="font-display mb-3 text-lg font-semibold">
+        <h2
+          id="gameweek-points"
+          className="font-display mb-3 scroll-mt-20 text-lg font-semibold"
+        >
           Points per gameweek
         </h2>
         {gwRows.length === 0 ? (
           <p className="text-muted text-sm">No gameweek data.</p>
         ) : (
-          <div className="border-border bg-surface flex gap-[3px] overflow-x-auto rounded-lg border p-4">
-            {gwRows.map((g) => {
-              const pts = g.event_points ?? 0;
-              const pct = (pts / maxGwPoints) * 100;
-              return (
-                <div
-                  key={g.gw}
-                  className="flex min-w-5 flex-1 flex-col items-center gap-1"
-                  title={`GW${g.gw}: ${pts} pts, ${fmt(g.minutes, 0)} min`}
-                >
-                  {/* fixed-height label row keeps every column aligned */}
-                  <span className="text-muted h-3.5 text-[10px] tabular-nums">
-                    {pts}
-                  </span>
-                  <div className="flex h-24 w-full items-end">
+          <div
+            aria-labelledby="gameweek-points"
+            className="border-border bg-surface overflow-x-auto rounded-lg border"
+            role="region"
+            tabIndex={0}
+          >
+            <ul role="list" className="flex w-max min-w-full gap-2 p-4 pt-10">
+              {gwRows.map((g) => {
+                const pts = g.event_points ?? 0;
+                const pct = (pts / maxGwPoints) * 100;
+                return (
+                  <li
+                    key={g.gw}
+                    className="relative flex min-w-10 flex-1 flex-col items-center gap-2 tabular-nums"
+                    title={`GW${g.gw}: ${pts} pts, ${fmt(g.minutes, 0)} min`}
+                  >
+                    <span className="sr-only">
+                      Gameweek {g.gw}, {pts} {pts === 1 ? "point" : "points"}
+                    </span>
                     <div
-                      className={
-                        pts > 0
-                          ? "bg-accent/80 w-full rounded-sm"
-                          : "bg-border h-0.5 w-full rounded-sm"
-                      }
-                      style={
-                        pts > 0 ? { height: `${Math.max(pct, 2)}%` } : undefined
-                      }
-                    />
-                  </div>
-                  <span className="text-muted text-[10px]">{g.gw}</span>
-                </div>
-              );
-            })}
+                      aria-hidden="true"
+                      className="flex h-24 w-full items-end"
+                    >
+                      <div
+                        className={`relative w-full rounded-sm ${pts > 0 ? "bg-accent/80" : "bg-border h-0.5"}`}
+                        style={
+                          pts > 0
+                            ? { height: `${Math.max(pct, 2)}%` }
+                            : undefined
+                        }
+                      >
+                        <span className="text-foreground absolute inset-x-0 bottom-full mb-1 text-center text-sm font-semibold">
+                          {pts}
+                        </span>
+                      </div>
+                    </div>
+                    <span aria-hidden="true" className="text-muted text-xs">
+                      GW{g.gw}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
       </section>
