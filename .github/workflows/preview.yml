@@ -16,8 +16,11 @@ concurrency:
 jobs:
   deploy:
     # no forked PRs: the Fly token must never leave the org
+    # no dependabot: GitHub withholds secrets from its workflows, and a
+    # dependency bump needs no seeded preview backend anyway
     if: >-
       github.event.action != 'closed' &&
+      github.actor != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
@@ -126,6 +129,7 @@ jobs:
   destroy:
     if: >-
       github.event.action == 'closed' &&
+      github.actor != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
