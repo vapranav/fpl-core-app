@@ -98,7 +98,7 @@ export default function ExplorerChart({
   colorKey: string | null;
   xNumeric: boolean;
 }) {
-  const margin = { top: 8, right: 16, bottom: 28, left: 8 };
+  const margin = { top: 8, right: 16, bottom: 48, left: 8 };
 
   if (type === "scatter") {
     const ck = colorKey ?? "";
@@ -123,7 +123,9 @@ export default function ExplorerChart({
             {...AXIS_PROPS}
           />
           <Tooltip cursor={{ strokeDasharray: "3 3" }} {...TOOLTIP} />
-          {colorKey && <Legend wrapperStyle={{ fontSize: 12 }} />}
+          {colorKey && (
+            <Legend wrapperStyle={{ fontSize: 12, paddingTop: 20 }} />
+          )}
           {groups.map((g, i) => (
             <Scatter
               key={g ?? yKey}
@@ -153,7 +155,9 @@ export default function ExplorerChart({
             cursor={{ fill: "var(--color-border)", fillOpacity: 0.25 }}
             {...TOOLTIP}
           />
-          {colorKey && <Legend wrapperStyle={{ fontSize: 12 }} />}
+          {colorKey && (
+            <Legend wrapperStyle={{ fontSize: 12, paddingTop: 20 }} />
+          )}
           {groups.map((g, i) => (
             <Bar key={g} dataKey={g} name={g} fill={color(i)} />
           ))}
@@ -169,7 +173,7 @@ export default function ExplorerChart({
         <XAxis dataKey={xKey} label={xLabel(xKey)} {...AXIS_PROPS} />
         <YAxis label={yLabel(yKey)} {...AXIS_PROPS} />
         <Tooltip {...TOOLTIP} />
-        {colorKey && <Legend wrapperStyle={{ fontSize: 12 }} />}
+        {colorKey && <Legend wrapperStyle={{ fontSize: 12, paddingTop: 20 }} />}
         {groups.map((g, i) => (
           <Line
             key={g}
