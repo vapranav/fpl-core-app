@@ -15,6 +15,7 @@ from .compare import build_player
 from .config import settings
 from .db import get_db
 from .etl import refresh
+from .explore import ExploreRequest, run_explore
 from .fdr import build_fdr
 from .fpl_client import (
     FplAuthError,
@@ -57,6 +58,7 @@ from .models import (
     XgByMinute,
 )
 from .prices import build_price_changes
+from .queries import latest_gw, latest_season, resolve_season
 from .schemas import player_photo_url, team_badge_url
 from .striking import expected_points, next_gameweek, player_sd, project_swing
 from .transfers import build_suggestions
@@ -76,20 +78,13 @@ def _row(obj) -> dict:
     return {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
 
 
-def _latest_season(db: Session) -> str:
-    s = db.scalar(select(func.max(Player.season)))
-    if s is None:
-        raise HTTPException(503, "database is empty - ingestion has not run yet")
-    return s
+_latest_season = latest_season
 
 
-def _season(db: Session, season: str | None) -> str:
-    return season or _latest_season(db)
+_season = resolve_season
 
 
-def _latest_gw(db: Session, season: str) -> int:
-    """Highest GW present in the cumulative playerstats snapshots."""
-    return db.scalar(select(func.max(PlayerStats.gw)).where(PlayerStats.season == season)) or 0
+_latest_gw = latest_gw
 
 
 # ---------------------------------------------------------------------------
@@ -1886,6 +1881,16 @@ def similar_players(
         },
         "similar": candidates[:limit],
     }
+
+
+# ---------------------------------------------------------------------------
+# Explorer
+# ---------------------------------------------------------------------------
+
+
+@api.post("/explore")
+def explore(req: ExploreRequest, db: Session = Depends(get_db)):
+    return run_explore(db, resolve_season(db, req.season), req)
 
 
 # ---------------------------------------------------------------------------
