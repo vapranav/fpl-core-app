@@ -18,6 +18,7 @@ const LINKS = [
   { href: "/differentials", label: "Differentials" },
   { href: "/rotation", label: "Rotation" },
   { href: "/matches", label: "Matches" },
+  { href: "/explorer", label: "Explorer" },
 ];
 
 export function Navbar() {

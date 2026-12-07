@@ -68,6 +68,11 @@ const FEATURES = [
     title: "Defensive contribution scout",
     desc: "Clearances, blocks, interceptions and tackles per 90 — find the players collecting hidden FPL points.",
   },
+  {
+    href: "/explorer",
+    title: "Data explorer",
+    desc: "Self-service queries over every dataset: scatter, bar and line charts with filters and team/position aggregation.",
+  },
 ];
 
 export default async function HomePage() {
