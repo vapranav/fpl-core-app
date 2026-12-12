@@ -61,3 +61,28 @@ def build_fdr(boot: dict[str, Any], fixtures: list[dict[str, Any]]) -> dict[str,
             for t in sorted(teams.values(), key=lambda t: t["name"])
         ],
     }
+
+
+def player_fixtures(
+    boot: dict[str, Any], fixtures: list[dict[str, Any]], gw: int
+) -> dict[int, list[dict[str, Any]]]:
+    """element id -> its team's fixtures in gameweek `gw` (empty on a blank,
+    two on a double), each with the opponent, home/away and FPL difficulty."""
+    teams = {t["id"]: t for t in boot.get("teams", [])}
+    by_team: dict[int, list[dict[str, Any]]] = {}
+    for fx in sorted(fixtures, key=lambda f: f.get("kickoff_time") or ""):
+        if fx.get("event") != gw:
+            continue
+        for home in (True, False):
+            team, opp = (fx["team_h"], fx["team_a"]) if home else (fx["team_a"], fx["team_h"])
+            if opp not in teams:
+                continue
+            by_team.setdefault(team, []).append(
+                {
+                    "opponent_short": teams[opp]["short_name"],
+                    "is_home": home,
+                    "difficulty": fx["team_h_difficulty" if home else "team_a_difficulty"],
+                    "kickoff_time": fx.get("kickoff_time"),
+                }
+            )
+    return {p["id"]: by_team.get(p["team"], []) for p in boot.get("elements", []) if "team" in p}

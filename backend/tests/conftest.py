@@ -17,6 +17,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/test.db"
 os.environ["SEASONS"] = "2098-2099,2099-2000"
 os.environ["ETL_ON_STARTUP_IF_EMPTY"] = "false"
 os.environ["ADMIN_TOKEN"] = ""
+os.environ["EXPECTED_SNAPSHOT_MINUTES"] = "0"
 
 from pathlib import Path  # noqa: E402
 

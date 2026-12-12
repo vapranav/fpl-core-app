@@ -5,7 +5,7 @@ import Link from "next/link";
 import { SquadPitch } from "./squad-pitch";
 import { useEffect, useState } from "react";
 import { useEntryId } from "./entry-id";
-import { setFplToken } from "./fpl-token";
+import { signOutFpl } from "./fpl-token";
 import { LeagueCards } from "./league-cards";
 import { PlayerPhoto } from "./player-photo";
 import { PrivateTeam } from "./private-team";
@@ -45,8 +45,8 @@ export function MyTeam() {
     <Connected
       entryId={Number(entryId)}
       onDisconnect={() => {
-        // the token is tied to this team, so forget it too
-        setFplToken(null);
+        // the FPL sign-in is tied to this team, so forget it too
+        signOutFpl();
         setEntryId(null);
       }}
     />

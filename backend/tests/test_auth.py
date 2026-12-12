@@ -68,8 +68,38 @@ MY_TEAM = {
 
 BOOT = {
     "events": [{"id": 12, "is_next": False}, {"id": 13, "is_next": True}],
-    "elements": [{"id": 1, "ep_next": "6.5"}, {"id": 2, "ep_next": None}],
+    "elements": [{"id": 1, "ep_next": "6.5", "team": 1}, {"id": 2, "ep_next": None, "team": 4}],
+    "teams": [
+        {"id": i, "short_name": n} for i, n in [(1, "ALF"), (2, "BET"), (3, "GAM"), (4, "DEL")]
+    ],
 }
+# GW13: team 1 has a double (home to BET, then away at GAM); team 4 blanks
+FIXTURES = [
+    {
+        "event": 13,
+        "team_h": 3,
+        "team_a": 1,
+        "team_h_difficulty": 2,
+        "team_a_difficulty": 4,
+        "kickoff_time": "2099-11-02T15:00:00Z",
+    },
+    {
+        "event": 13,
+        "team_h": 1,
+        "team_a": 2,
+        "team_h_difficulty": 3,
+        "team_a_difficulty": 3,
+        "kickoff_time": "2099-11-01T15:00:00Z",
+    },
+    {
+        "event": 12,
+        "team_h": 4,
+        "team_a": 1,
+        "team_h_difficulty": 2,
+        "team_a_difficulty": 2,
+        "kickoff_time": "2099-10-25T15:00:00Z",
+    },
+]
 
 
 def _fake_me(token):
@@ -98,6 +128,7 @@ def client(fixture_repo):
         mock.patch("app.routers.get_me", side_effect=_fake_me),
         mock.patch("app.routers.get_my_team", side_effect=_fake_my_team),
         mock.patch("app.routers.get_bootstrap", return_value=(None, BOOT)),
+        mock.patch("app.routers.get_fixtures", return_value=FIXTURES),
     ):
         yield TestClient(app, raise_server_exceptions=True)
 
@@ -133,6 +164,13 @@ def test_my_team(client):
     assert data["picks"][2]["web_name"] == "#999"  # unknown to our DB
     assert data["next_event"] == 13
     assert [p["ep_next"] for p in data["picks"]] == [6.5, 0.0, None]
+    # next GW's opponents: a double in kickoff order, a blank, and unknown
+    double, blank, unknown = (p["next_fixtures"] for p in data["picks"])
+    assert [(f["opponent_short"], f["is_home"], f["difficulty"]) for f in double] == [
+        ("BET", True, 3),
+        ("GAM", False, 4),
+    ]
+    assert blank == [] and unknown is None
     assert data["transfers"] == {
         "free": 2,
         "made": 0,

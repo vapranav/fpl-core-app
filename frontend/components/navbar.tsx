@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/", label: "Home" },
   { href: "/my-team", label: "My Team" },
   { href: "/pick-team", label: "Pick Team" },
+  { href: "/expected", label: "xP vs Actual" },
   { href: "/leagues", label: "Leagues" },
   { href: "/players", label: "Players" },
   { href: "/compare", label: "Compare" },

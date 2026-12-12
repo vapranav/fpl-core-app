@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { tokenExpiry, useFplToken } from "./fpl-token";
+import { useEntryId } from "./entry-id";
+import { tokenExpiry, useFplRefresh, useFplToken } from "./fpl-token";
 
 const FPL_PICK_TEAM = "https://fantasy.premierleague.com/my-team";
 const SOON_MS = 15 * 60_000; // amber when this close to expiry
@@ -14,9 +15,13 @@ function left(ms: number): string {
   return h < 48 ? `${h}h ${mins % 60}m` : `${Math.floor(h / 24)}d`;
 }
 
-/** Navbar pill: is the stored FPL access token still valid? Links to My Team. */
+/** Navbar pill: is the user signed in to FPL? Links to My Team. */
 export function TokenStatus() {
   const [token] = useFplToken();
+  const [entry] = useEntryId();
+  const refresh = useFplRefresh();
+  // a refresh token for the connected team keeps the sign-in alive on its own
+  const renews = refresh !== null && refresh.entry === entry;
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -27,32 +32,34 @@ export function TokenStatus() {
   const exp = token ? tokenExpiry(token) : null;
   const remaining = exp ? exp.getTime() - now : null;
 
-  const [dot, label, title] = !token
-    ? [
-        "bg-neutral-400",
-        "Not connected",
-        "Not connected to FPL — add your token on My Team",
-      ]
-    : remaining === null
-      ? ["bg-green-500", "Connected", "Connected to FPL"]
-      : remaining <= 0
-        ? [
-            "bg-red-500",
-            "Disconnected",
-            "FPL connection expired — click to open FPL so the extension can grab a fresh token",
-          ]
-        : [
-            remaining < SOON_MS ? "bg-amber-500" : "bg-green-500",
-            remaining < SOON_MS ? "Expiring soon" : "Connected",
-            `Connected to FPL · expires in ${left(remaining)} (${exp!.toLocaleString(
-              "en-GB",
-              {
-                weekday: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-              },
-            )})`,
-          ];
+  const [dot, label, title] = renews
+    ? ["bg-green-500", "Connected", "Signed in to FPL · renews automatically"]
+    : !token
+      ? [
+          "bg-neutral-400",
+          "Not connected",
+          "Not signed in to FPL — sign in on My Team",
+        ]
+      : remaining === null
+        ? ["bg-green-500", "Connected", "Connected to FPL"]
+        : remaining <= 0
+          ? [
+              "bg-red-500",
+              "Disconnected",
+              "FPL connection expired — click to open FPL so the extension can grab a fresh token",
+            ]
+          : [
+              remaining < SOON_MS ? "bg-amber-500" : "bg-green-500",
+              remaining < SOON_MS ? "Expiring soon" : "Connected",
+              `Connected to FPL · expires in ${left(remaining)} (${exp!.toLocaleString(
+                "en-GB",
+                {
+                  weekday: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                },
+              )})`,
+            ];
 
   const className =
     "text-muted hover:bg-surface hover:text-foreground flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs whitespace-nowrap transition-colors";
@@ -65,7 +72,7 @@ export function TokenStatus() {
 
   // Expired: open FPL's Pick Team page (new tab) — its API calls let the
   // browser extension capture a fresh token and sync it back here.
-  if (remaining !== null && remaining <= 0) {
+  if (!renews && remaining !== null && remaining <= 0) {
     return (
       <a
         href={FPL_PICK_TEAM}

@@ -57,8 +57,13 @@ npm run lint && npm run format && npm run typecheck # eslint / prettier / next t
   URLs. Player photos use the `premierleague25/photos/players/110x140/{code}.png`
   path — the old `premierleague/photos/.../p{code}.png` one misses ~40% of
   current players.
-- The FPL manager features use only **public, unauthenticated** official
-  endpoints. Never add credential handling; entry ids live in the browser.
+- Public FPL manager features use **unauthenticated** official endpoints;
+  entry ids live in the browser. Owner-only features use the user's FPL
+  sign-in: the access token travels per request (`X-FPL-Token`) and the
+  backend never stores it; the OIDC refresh token stays in the browser and
+  is renewed directly with account.premierleague.com
+  (`frontend/components/fpl-token.ts`), never via our API. Never handle FPL
+  passwords: FPL's login (PingOne) only redirects back to its own site.
 
 ## Dataset landmines (each one cost us a prod incident)
 

@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     refresh_hour: str = "8,18"
     refresh_minute: int = 5
 
+    # how often (minutes) to save FPL's expected points before a gameweek's
+    # first kickoff; 0 disables it
+    expected_snapshot_minutes: int = 5
+
     # run a refresh at startup when the DB has no data yet
     etl_on_startup_if_empty: bool = True
 

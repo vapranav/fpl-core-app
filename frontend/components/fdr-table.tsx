@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 
 // FPL's FDR colours; the cells are filled, so they read the same in both themes
-const FDR_STYLE: Record<number, string> = {
+export const FDR_STYLE: Record<number, string> = {
   1: "bg-[#257d5a] text-white",
   2: "bg-[#00ff86] text-neutral-900",
   3: "bg-[#e7e7e7] text-neutral-900",
