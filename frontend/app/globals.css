@@ -72,10 +72,49 @@ body {
   animation: chart-dot-fade 250ms ease-out both;
 }
 
+/* "Did you know?" strip: the old fact drifts up and out, then the new one
+   rises in. The new one waits for the old to finish (its delay = fact-out's
+   duration) so the two never overlap. */
+@keyframes fact-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fact-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+
+.fact-in {
+  animation: fact-in 350ms cubic-bezier(0.2, 0.7, 0.2, 1) 200ms both;
+}
+
+.fact-out {
+  animation: fact-out 200ms ease-in both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chart-line-draw,
   .chart-dot-fade,
-  .fade-in {
+  .fade-in,
+  .fact-in {
     animation: none;
+  }
+
+  /* no animation means no animationend to remove it */
+  .fact-out {
+    display: none;
   }
 }

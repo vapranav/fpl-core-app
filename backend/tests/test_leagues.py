@@ -281,6 +281,73 @@ def test_overlap_lists_each_rivals_chips(client):
     assert cy["chips_used"] is None
 
 
+def test_league_differentials_use_scoring_multipliers_across_pages(client):
+    lineups = {
+        111: {1: 2, 2: 1, 3: 0, 4: 1, 5: 1},
+        222: {1: 1, 2: 1, 3: 3, 5: 0, 6: 1},
+        333: {1: 0, 3: 2, 4: 0, 5: 1, 6: 1},
+    }
+
+    def standings(league, page):
+        rows = STANDINGS["standings"]["results"]
+        return {
+            "standings": {"results": rows[:2] if page == 1 else rows[2:], "has_next": page == 1}
+        }
+
+    def picks(entry, gw):
+        return {
+            "picks": [
+                {"element": el, "multiplier": multiplier}
+                for el, multiplier in lineups[entry].items()
+            ]
+        }
+
+    live = {
+        "elements": [
+            {"id": el, "stats": {"total_points": pts}}
+            for el, pts in enumerate([6, 8, 4, 0, -2, 0], start=1)
+        ]
+    }
+    with (
+        mock.patch("app.routers.get_league_standings", side_effect=standings),
+        mock.patch("app.routers.get_picks", side_effect=picks),
+        mock.patch("app.routers.get_event_live", return_value=live),
+    ):
+        response = client.get("/api/leagues/42/differentials?entry=111")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert (data["gw"], data["rival_count"], data["total_rivals"]) == (2, 2, 2)
+    assert [(p["element"], p["swing"]) for p in data["differentials"]] == [
+        (1, 9.0),
+        (2, 4.0),
+        (4, 0.0),
+    ]
+    assert [(p["element"], p["rival_eo"], p["swing"]) for p in data["threats"]] == [
+        (3, 250, -10.0),
+        (5, 50, -1.0),  # a negative score hurts when you field the player more
+        (6, 100, 0.0),
+    ]
+
+
+def test_league_differentials_excludes_unavailable_rivals(client):
+    def picks(entry, gw):
+        return {"picks": [{"element": entry, "multiplier": 1}]} if entry != 333 else None
+
+    with (
+        mock.patch("app.routers.get_picks", side_effect=picks),
+        mock.patch(
+            "app.routers.get_event_live",
+            return_value={"elements": [{"id": 222, "stats": {"total_points": 5}}]},
+        ),
+    ):
+        data = client.get("/api/leagues/42/differentials?entry=111").json()
+        assert data["total_rivals"] == 2
+        assert data["rival_count"] == 1
+        assert data["threats"][0]["swing"] == -5
+        assert client.get("/api/leagues/42/differentials?entry=444").status_code == 404
+
+
 # ---- striking distance (squad projection) ----
 
 STRIKING_BOOT = {

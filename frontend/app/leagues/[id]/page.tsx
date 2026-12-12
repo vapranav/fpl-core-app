@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DidYouKnow, SeasonAwards } from "@/components/league-awards";
+import { LeagueDifferentials } from "@/components/league-differentials";
 import { LeagueInsights } from "@/components/league-insights";
 import { StandingsTable } from "@/components/standings-table";
 import {
@@ -72,6 +73,8 @@ export default async function LeaguePage({
           )}
         </div>
       </nav>
+
+      <LeagueDifferentials leagueId={leagueId} />
 
       <SeasonAwards leagueId={leagueId} />
 

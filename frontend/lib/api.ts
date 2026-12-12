@@ -757,6 +757,30 @@ export function getLeagueOverlap(
   );
 }
 
+export interface LeagueSwingPlayer {
+  element: number;
+  web_name: string;
+  my_multiplier: number;
+  rival_eo: number;
+  points: number;
+  swing: number;
+}
+
+export interface LeagueDifferentials {
+  gw: number;
+  rival_count: number;
+  total_rivals: number;
+  differentials: LeagueSwingPlayer[];
+  threats: LeagueSwingPlayer[];
+}
+
+export function getLeagueDifferentials(
+  leagueId: number,
+  entryId: number,
+): Promise<LeagueDifferentials> {
+  return getLive(`/api/leagues/${leagueId}/differentials?entry=${entryId}`);
+}
+
 export interface SwingPlayer {
   element: number;
   web_name: string;

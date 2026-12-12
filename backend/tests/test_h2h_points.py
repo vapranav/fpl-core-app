@@ -152,7 +152,7 @@ def test_players_endpoint_merges_current_and_past(client):
     assert top["name"] == "B.Saka" and top["points"] == 26
     assert top["appearances"] == 4 and top["goals"] == 3 and top["assists"] == 1
     assert top["team_code"] == 3 and top["player_id"] == 11
-    assert top["photo_url"].endswith("110x140/p1001.png")
+    assert top["photo_url"].endswith("/110x140/1001.png")
     son = next(p for p in body["players"] if p["name"] == "Son")
     # 1 + 5 + 2 + 5; side is unknown for this season (he's moved) but kept from the archive
     assert son["points"] == 13 and son["player_id"] == 12 and son["team_code"] == 6

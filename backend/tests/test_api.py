@@ -44,7 +44,7 @@ def test_players_defaults_to_latest_season_sorted(client):
     assert names == ["Striker", "Playmaker", "Wall", "Ace"]  # 99 > 5 > 4 > 3 at latest GW
     striker = data["players"][0]
     assert striker["team_name"] == "Alpha FC"
-    assert striker["photo_url"].endswith("/p1001.png")
+    assert striker["photo_url"].endswith("/110x140/1001.png")
     # NaN at latest GW surfaces as JSON null
     assert striker["stats"]["expected_goals"] is None
 

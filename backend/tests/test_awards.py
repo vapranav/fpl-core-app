@@ -163,7 +163,16 @@ def client():
         ),
         mock.patch(
             "app.routers.get_bootstrap",
-            return_value=(None, {"events": [{"id": 1, "average_entry_score": 45}]}),
+            return_value=(
+                None,
+                {
+                    "events": [
+                        {"id": 1, "average_entry_score": 45, "finished": True},
+                        {"id": 2, "finished": True},
+                        {"id": 3, "finished": False},
+                    ]
+                },
+            ),
         ),
     ):
         yield TestClient(app)
@@ -176,6 +185,63 @@ def test_awards_endpoint(client):
     assert a["season_high"]["winners"][0]["player_name"] == "Ann A"
     assert a["beat_the_world"]["value"] == "1 of 1"  # only GW1 has an average
     assert any("level on 110" in f for f in data["facts"])
+    assert a["rock_bottom"]["value"] == "30 pts"
     # cached: a second call makes no upstream requests
     with mock.patch("app.routers.get_league_standings", side_effect=AssertionError):
         assert client.get("/api/leagues/7/awards").json() == data
+
+
+# element -> (current price, start price), tenths of £m
+PRICES = {1: (58, 50), 2: (60, 50), 5: (65, 55)}
+
+
+def priced_members():
+    ann, bob, cy = members()
+    ann.transfers = [{"event": 2, "element_in": 2, "element_out": 5, "element_in_cost": 50}]
+    bob.transfers = [
+        # Flop's 15 comes the week he's bought: early, and +£0.5m since
+        {"event": 2, "element_in": 5, "element_out": 3, "element_in_cost": 60},
+        # Striker hauled (10) in GW1 and is £0.8m up on his start price: late
+        {"event": 2, "element_in": 1, "element_out": 4, "element_in_cost": 58},
+    ]
+    cy.transfers = [{"event": 2, "element_in": 2, "element_out": 4, "element_in_cost": 55}]
+    return [ann, bob, cy]
+
+
+def test_price_awards():
+    a = by_key(build_awards(priced_members(), LIVE, NAMES, 2, prices=PRICES))
+    early = a["early_bird"]
+    assert early["value"] == "+£1.0m" and early["winners"][0]["entry"] == 1
+    assert early["winners"][0]["detail"] == "Best: Mid £5.0m → £6.0m · GW2"
+    late = a["late_to_the_party"]
+    assert late["value"] == "1 buy" and late["winners"][0]["entry"] == 2
+    assert late["winners"][0]["detail"] == "e.g. Striker at £5.8m (was £5.0m) · GW2"
+    # without prices (bootstrap down) neither award appears
+    keys = by_key(build_awards(priced_members(), LIVE, NAMES, 2))
+    assert "early_bird" not in keys and "late_to_the_party" not in keys
+
+
+def test_price_facts():
+    facts = build_facts(priced_members(), LIVE, NAMES, 2, PRICES)
+    assert "Ann bought Mid at £5.0m; Cy paid £5.5m." in facts
+    assert (
+        "Bob bought Flop at £6.0m in GW2, right before a 15-pointer — Flop is now £6.5m." in facts
+    )
+
+
+def test_awards_endpoint_skips_unfinished_gw(client):
+    """A GW past its deadline but not finished shows as 0 pts in every history;
+    it must not count (else everyone ties on a 0-pt Rock Bottom)."""
+    routers._awards_cache.clear()
+    with mock.patch(
+        "app.routers.get_entry_history",
+        side_effect=lambda e: {
+            **{m.entry: m for m in members()}[e].history,
+            "current": [*{m.entry: m for m in members()}[e].history["current"], _gw(3, 0, 0)],
+        },
+    ):
+        data = client.get("/api/leagues/7/awards").json()
+    assert data["gw"] == 2
+    a = by_key(data["awards"])
+    assert a["rock_bottom"]["value"] == "30 pts"
+    assert [w["player_name"] for w in a["rock_bottom"]["winners"]] == ["Ann A"]

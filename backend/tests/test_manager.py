@@ -161,7 +161,7 @@ def test_manager_team_enriched(client):
     assert striker["web_name"] == "Striker"
     assert striker["is_captain"] is True
     assert striker["team_name"] == "Alpha FC"
-    assert striker["photo_url"].endswith("/p1001.png")
+    assert striker["photo_url"].endswith("/110x140/1001.png")
     assert striker["total_points"] == 99
     assert picks[2]["web_name"] == "Wall"
     # unknown element degrades gracefully

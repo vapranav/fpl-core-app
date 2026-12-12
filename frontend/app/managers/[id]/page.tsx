@@ -19,7 +19,7 @@ export default async function ManagerPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ league?: string }>;
+  searchParams: Promise<{ league?: string; gw?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -42,6 +42,8 @@ export default async function ManagerPage({
   const league = fromLeague
     ? profile.leagues.find((l) => l.id === leagueId)
     : undefined;
+  const requestedGW = Number(sp.gw);
+  const selectedGW = history.series.find((g) => g.event === requestedGW)?.event;
 
   return (
     <main className="mx-auto w-full max-w-6xl p-4 sm:p-6">
@@ -79,7 +81,12 @@ export default async function ManagerPage({
         </p>
       </header>
 
-      <ManagerSeason entryId={entryId} history={history} />
+      <ManagerSeason
+        key={`${entryId}:${selectedGW}`}
+        entryId={entryId}
+        history={history}
+        initialGameweek={selectedGW}
+      />
     </main>
   );
 }

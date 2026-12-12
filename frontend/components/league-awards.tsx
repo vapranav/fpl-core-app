@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useEntryId } from "./entry-id";
 import { useLoad } from "./league-insights";
 import { managerHref } from "./standings-table";
@@ -27,7 +27,11 @@ function shuffle<T>(items: T[]): T[] {
   return items;
 }
 
-/** A single season fact above the standings; tap for the next one. */
+const FACT_INTERVAL_MS = 8000;
+
+/** A single season fact above the standings. Moves on by itself every few
+ * seconds (paused while hovered or focused, or the tab is hidden); tap for
+ * the next one straight away. */
 export function DidYouKnow({ leagueId }: { leagueId: number }) {
   // shuffled once per load, so each visit opens on a different fact
   const res = useLoad(`facts-${leagueId}`, () =>
@@ -37,21 +41,69 @@ export function DidYouKnow({ leagueId }: { leagueId: number }) {
   );
   const facts = res?.ok ? res.data : [];
   const [i, setI] = useState(0);
+  // the outgoing fact, kept while it animates out
+  const [prev, setPrev] = useState<number | null>(null);
+  const [paused, setPaused] = useState(false);
+  // screen readers hear a fact only when the user asked for it, not every tick
+  const [announce, setAnnounce] = useState(false);
+
+  // restarts on every change, so a tap gives the new fact a full interval
+  useEffect(() => {
+    if (paused || facts.length < 2) return;
+    const id = setInterval(() => {
+      if (document.hidden) return;
+      setAnnounce(false);
+      setPrev(i);
+      setI((i + 1) % facts.length);
+    }, FACT_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [i, paused, facts.length]);
 
   if (facts.length === 0) return null;
   return (
     <button
       type="button"
-      onClick={() => setI((n) => (n + 1) % facts.length)}
+      onClick={() => {
+        setAnnounce(true);
+        setPrev(i);
+        setI((i + 1) % facts.length);
+      }}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
       className="border-border bg-surface hover:border-accent/50 mb-4 flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-left text-sm transition-colors"
       aria-label="Did you know? Show the next fact"
     >
       <span className="text-accent shrink-0 font-semibold">Did you know?</span>
-      <span aria-live="polite" className="min-w-0 flex-1">
-        {facts[i % facts.length]}
+      {/* every fact sits in one grid cell: the invisible copies hold the box
+          at the longest fact's height, so changing facts never shifts the page */}
+      <span className="grid min-w-0 flex-1">
+        {facts.map((f, k) => (
+          <span key={k} aria-hidden className="invisible [grid-area:1/1]">
+            {f}
+          </span>
+        ))}
+        {prev !== null && prev !== i && (
+          <span
+            key={`out-${prev}`}
+            aria-hidden
+            className="fact-out [grid-area:1/1]"
+            onAnimationEnd={() => setPrev(null)}
+          >
+            {facts[prev]}
+          </span>
+        )}
+        <span
+          key={i}
+          aria-live={announce ? "polite" : "off"}
+          className="fact-in [grid-area:1/1]"
+        >
+          {facts[i]}
+        </span>
       </span>
       <span className="text-muted shrink-0 text-xs tabular-nums">
-        {(i % facts.length) + 1}/{facts.length} ↻
+        {i + 1}/{facts.length} ↻
       </span>
     </button>
   );
