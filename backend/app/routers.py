@@ -15,7 +15,8 @@ from .compare import build_player
 from .config import settings
 from .db import get_db
 from .etl import refresh
-from .fdr import build_fdr
+from .expected_snapshot import review_gameweek, season_of, snapshot_events
+from .fdr import build_fdr, player_fixtures
 from .fpl_client import (
     FplAuthError,
     FplRejected,
@@ -985,6 +986,56 @@ def manager_team(entry_id: int, gw: int | None = None, db: Session = Depends(get
     }
 
 
+@api.get("/manager/{entry_id}/expected-vs-actual")
+def manager_expected_vs_actual(entry_id: int, db: Session = Depends(get_db)):
+    """Per gameweek: the team's expected points, from FPL's figures saved just
+    before the first kickoff, against the points it actually scored. Only
+    gameweeks with a saved snapshot appear (saving started with this feature)."""
+    entry = _upstream(get_entry, entry_id)
+    if entry is None or "id" not in entry:
+        raise HTTPException(404, "manager not found")
+    _, bootstrap = _upstream(get_bootstrap)
+    events = {e["id"]: e for e in bootstrap.get("events", [])}
+    season = season_of(bootstrap.get("events", []))
+    snaps = snapshot_events(db, season) if season else {}
+
+    gameweeks = []
+    for gw in sorted(snaps, reverse=True):
+        ev = events.get(gw, {})
+        if not (ev.get("finished") or ev.get("is_current")):
+            continue  # deadline not passed: the final picks aren't public yet
+        picks_data = _upstream(get_picks, entry_id, gw)
+        if picks_data is None:
+            continue  # the team didn't exist yet
+        eps, captured_at, source = snaps[gw]
+        gameweeks.append(
+            {
+                "event": gw,
+                "finished": bool(ev.get("finished")),
+                "captured_at": captured_at.isoformat() + "Z",
+                "source": source,
+                **review_gameweek(picks_data, eps, _live_stats(gw)),
+            }
+        )
+
+    elements = list({p["element"] for g in gameweeks for p in g["players"]})
+    names = _squad_players(db, elements) if elements else {}
+    for g in gameweeks:
+        for p in g["players"]:
+            pl, _, _, team_short = names.get(p["element"], (None, None, None, None))
+            p["web_name"] = pl.web_name if pl else f"#{p['element']}"
+            p["position"] = pl.position if pl else None
+            p["team_short"] = team_short
+            p["photo_url"] = player_photo_url(pl.player_code) if pl else None
+
+    return {
+        "entry_id": entry_id,
+        "team_name": entry.get("name"),
+        "season": season,
+        "gameweeks": gameweeks,
+    }
+
+
 def _squad_players(db: Session, element_ids: list[int]) -> dict[int, tuple]:
     """element id -> (Player, PlayerStats, team name, team short name), latest GW."""
     season = _latest_season(db)
@@ -1060,6 +1111,12 @@ def _my_team_view(entry_id: int, data: dict, db: Session) -> dict:
     except httpx.HTTPError:
         boot = {}
     ep = expected_points(boot) if boot else {}
+    next_event = next_gameweek(boot) if boot else None
+    # who each player faces next GW; optional like the above
+    try:
+        upcoming = player_fixtures(boot, get_fixtures(), next_event) if next_event else {}
+    except httpx.HTTPError:
+        upcoming = {}
     picks = []
     for pick in sorted(data.get("picks", []), key=lambda p: p["position"]):
         p, st, team_name, team_short = by_id.get(pick["element"], (None, None, None, None))
@@ -1082,13 +1139,15 @@ def _my_team_view(entry_id: int, data: dict, db: Session) -> dict:
                 "selling_price": _money(pick.get("selling_price")),
                 "purchase_price": _money(pick.get("purchase_price")),
                 "ep_next": ep.get(pick["element"]),
+                # None when unknown; [] is a blank gameweek
+                "next_fixtures": upcoming.get(pick["element"]) if upcoming else None,
             }
         )
 
     t = data.get("transfers") or {}
     return {
         "entry_id": entry_id,
-        "next_event": next_gameweek(boot) if boot else None,
+        "next_event": next_event,
         "picks": picks,
         "transfers": {
             "free": t.get("limit"),  # None while unlimited (wildcard / free hit)

@@ -15,7 +15,8 @@ const $ = (id) => document.getElementById(id);
 let accounts = {};
 
 // Runs inside the FPL tab. Collects every JWT-looking access token from
-// localStorage/sessionStorage (OIDC session objects or bare tokens).
+// localStorage/sessionStorage (OIDC session objects, with their refresh token,
+// or bare tokens).
 function scanStorage() {
   const isJwt = (s) => typeof s === "string" && /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(s);
   const found = [];
@@ -24,12 +25,16 @@ function scanStorage() {
       const raw = store.getItem(store.key(i));
       if (!raw) continue;
       if (isJwt(raw)) {
-        found.push(raw);
+        found.push({ access: raw, refresh: null });
         continue;
       }
       try {
         const obj = JSON.parse(raw);
-        if (obj && isJwt(obj.access_token)) found.push(obj.access_token);
+        if (obj && isJwt(obj.access_token))
+          found.push({
+            access: obj.access_token,
+            refresh: typeof obj.refresh_token === "string" ? obj.refresh_token : null,
+          });
       } catch {
         /* not JSON */
       }
@@ -41,17 +46,17 @@ function scanStorage() {
 /** Saves tokens found in open FPL tabs; returns the accounts they matched. */
 async function scanTabs() {
   const tabs = await ext.tabs.query({ url: "https://fantasy.premierleague.com/*" });
-  const tokens = new Set();
+  const sessions = new Map(); // access token -> session
   for (const tab of tabs) {
     try {
       const [res] = await ext.scripting.executeScript({ target: { tabId: tab.id }, func: scanStorage });
-      for (const t of res?.result ?? []) tokens.add(t);
+      for (const s of res?.result ?? []) if (!sessions.get(s.access)?.refresh) sessions.set(s.access, s);
     } catch {
       /* tab not scriptable (loading, discarded) */
     }
   }
-  if (!tokens.size) return [];
-  const saved = await ext.runtime.sendMessage({ type: "save", tokens: [...tokens] });
+  if (!sessions.size) return [];
+  const saved = await ext.runtime.sendMessage({ type: "save", sessions: [...sessions.values()] });
   return (saved ?? []).filter(Boolean);
 }
 
@@ -77,7 +82,9 @@ function renderSelected() {
   const a = selected();
   $("copy").disabled = !a || !isLive(a);
   $("remove").hidden = !a;
-  $("meta").textContent = a ? [a.manager, fmtExpiry(a)].filter(Boolean).join(" · ") : "";
+  $("meta").textContent = a
+    ? [a.manager, fmtExpiry(a), a.refreshToken ? "FPL Core renews it automatically" : null].filter(Boolean).join(" · ")
+    : "";
   setCopied(false);
 }
 

@@ -418,3 +418,22 @@ class IngestionRun(Base):
     rows_loaded = Column(Integer, default=0)
     seasons = Column(String(200))
     error = Column(Text)
+
+
+class ExpectedPointsSnapshot(Base):
+    """FPL's expected points for every player, saved just before a gameweek's
+    first kickoff (see expected_snapshot.py).
+
+    Unlike every other table this is NOT a cache of the GitHub dataset: FPL
+    only publishes expected points for the upcoming gameweek, so these rows
+    can't be rebuilt. The ETL never touches this table.
+    """
+
+    __tablename__ = "expected_points_snapshots"
+
+    season = Column(String(9), primary_key=True)
+    event = Column(Integer, primary_key=True)  # gameweek
+    element = Column(Integer, primary_key=True)  # FPL player id
+    ep = Column(Float)
+    source = Column(String(10))  # "ep_next" before the deadline, "ep_this" after
+    captured_at = Column(DateTime)  # naive UTC, like the rest of the DB

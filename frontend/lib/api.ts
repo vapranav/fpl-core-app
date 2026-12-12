@@ -576,6 +576,50 @@ export function getManagerHistory(entryId: number): Promise<ManagerHistory> {
   return getLive(`/api/manager/${entryId}/history`);
 }
 
+export interface ExpectedPlayer {
+  element: number;
+  web_name: string;
+  position: string | null;
+  team_short: string | null;
+  photo_url: string | null;
+  squad_position: number; // 1-11 starting XI, 12-15 bench
+  is_captain: boolean;
+  is_vice_captain: boolean;
+  ep: number | null; // FPL's expected points for the player, before kickoff
+  expected: number; // ep × the multiplier as picked (captain, chips)
+  planned_multiplier: number;
+  multiplier: number; // FPL's final one (automatic subs, vice-captaincy)
+  points: number | null;
+  actual: number | null; // points × multiplier
+  minutes: number | null;
+}
+
+export interface ExpectedGameweek {
+  event: number;
+  finished: boolean;
+  captured_at: string; // when the expected points were last saved (UTC)
+  source: "ep_next" | "ep_this";
+  expected: number;
+  actual: number | null; // before transfer hits
+  transfer_cost: number;
+  active_chip: string | null;
+  players: ExpectedPlayer[];
+}
+
+export interface ExpectedVsActual {
+  entry_id: number;
+  team_name: string | null;
+  season: string | null;
+  gameweeks: ExpectedGameweek[]; // newest first
+}
+
+/** Each gameweek's expected points (saved before kickoff) vs points scored. */
+export function getExpectedVsActual(
+  entryId: number,
+): Promise<ExpectedVsActual> {
+  return getLive(`/api/manager/${entryId}/expected-vs-actual`);
+}
+
 export function getManagerTeam(
   entryId: number,
   gw?: number,
@@ -608,6 +652,16 @@ export interface PrivatePick {
   selling_price: number | null; // £m
   purchase_price: number | null; // £m
   ep_next: number | null; // FPL's expected points for the next gameweek
+  // the player's team's fixtures next gameweek: [] on a blank, 2 on a double,
+  // null when unknown
+  next_fixtures: NextFixture[] | null;
+}
+
+export interface NextFixture {
+  opponent_short: string;
+  is_home: boolean;
+  difficulty: number; // FPL's 1 (easiest) to 5 (hardest)
+  kickoff_time: string | null;
 }
 
 export interface PrivateChip {

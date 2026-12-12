@@ -15,10 +15,15 @@ Live: https://fpl-core-app.vercel.app — API: https://fpl-core-api.fly.dev/docs
   official entry/picks/leagues endpoints are public; the ID lives in your
   browser's localStorage). Squad with photos, captain/vice chips, bank and
   squad value, plus your classic leagues with rank movement.
-  Optionally paste your FPL access token (one click with the
-  [browser extension](extension/README.md) for Chrome or Firefox) to unlock owner-only data:
-  selling prices, free transfers and remaining chips. The token stays in your
-  browser; the API passes it to FPL per request and never stores or caches it.
+  Optionally sign in to FPL to unlock owner-only data (selling prices, free
+  transfers, remaining chips) and pick your team. With the
+  [browser extension](extension/README.md) (Chrome or Firefox), signing in on
+  fantasy.premierleague.com signs you in here too; without it, paste FPL's
+  session from DevTools. FPL Core keeps FPL's OIDC refresh token in your browser
+  and renews the access token itself, directly with account.premierleague.com,
+  so you stay signed in. The API only sees the short-lived access token, passes
+  it to FPL per request and never stores or caches it. FPL Core never sees your
+  password.
 - **League standings** — any classic mini-league, paginated, your own row
   highlighted.
 - **Players explorer** — every player sortable/filterable by points, form,

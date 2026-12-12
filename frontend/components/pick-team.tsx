@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useEntryId } from "./entry-id";
-import { tokenExpiry, useFplToken } from "./fpl-token";
-import { TokenForm } from "./private-team";
+import { FplSession } from "./fpl-session";
+import { recoverFplToken, signOutFpl } from "./fpl-token";
+import { FDR_STYLE } from "./fdr-table";
 import { PitchMarkings, shirtUrl } from "./squad-pitch";
 import {
   ApiRequestError,
@@ -14,6 +15,42 @@ import {
   type PrivateChip,
   type PrivatePick,
 } from "@/lib/api";
+
+/** Who the player faces next gameweek, coloured by FPL difficulty. */
+function NextOpponents({ p }: { p: PrivatePick }) {
+  const fx = p.next_fixtures;
+  const cls = "truncate py-0.5 text-[10px] font-bold sm:text-xs";
+  if (fx === null)
+    return (
+      <div className={`${cls} bg-[#37003c] text-white`}>
+        {p.team_short ?? "–"}
+      </div>
+    );
+  if (fx.length === 0)
+    return (
+      <div
+        className={`${cls} bg-neutral-400 text-white`}
+        title="Blank gameweek: no fixture"
+      >
+        No game
+      </div>
+    );
+  const double = fx.length > 1;
+  return (
+    <div className="flex">
+      {fx.map((f, i) => (
+        <div
+          key={i}
+          className={`${cls} min-w-0 flex-1 ${FDR_STYLE[f.difficulty] ?? FDR_STYLE[3]}`}
+          title={`${f.is_home ? "Home" : "Away"} vs ${f.opponent_short} · difficulty ${f.difficulty}`}
+        >
+          {f.opponent_short}
+          {double ? "" : ` (${f.is_home ? "H" : "A"})`}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const ROWS = ["Goalkeeper", "Defender", "Midfielder", "Forward"] as const;
 const SHORT: Record<string, string> = {
@@ -105,8 +142,6 @@ const signature = (picks: PrivatePick[]) =>
 
 export function PickTeam() {
   const [entryId] = useEntryId();
-  const [token, setToken] = useFplToken();
-  const [now] = useState(() => Date.now());
 
   if (!entryId)
     return (
@@ -121,25 +156,16 @@ export function PickTeam() {
       </div>
     );
 
-  const exp = token ? tokenExpiry(token) : null;
-  const valid = token !== null && (exp === null || exp.getTime() > now);
-  if (!valid)
-    return (
-      <TokenForm
-        entryId={Number(entryId)}
-        onSave={(t) => setToken(t)}
-        title={token ? "Your FPL token has expired" : "Connect to FPL"}
-        blurb="Changing your lineup needs your FPL access token, so FPL knows it's you. Paste a fresh one to pick your team here."
-      />
-    );
-
   return (
-    <Editor
-      key={`${entryId}:${token}`}
+    <FplSession
       entryId={Number(entryId)}
-      token={token}
-      onExpired={() => setToken(null)}
-    />
+      blurb="Changing your lineup needs you signed in to FPL, so FPL knows it's you."
+    >
+      {/* keyed by team only: a renewed token mustn't throw away unsaved edits */}
+      {(token) => (
+        <Editor key={entryId} entryId={Number(entryId)} token={token} />
+      )}
+    </FplSession>
   );
 }
 
@@ -154,22 +180,20 @@ function errorOf(err: unknown, fallback: string) {
     expired: status === 401,
     message:
       status === 401
-        ? "FPL rejected your token — it has probably expired."
+        ? "FPL rejected your sign-in — it has probably expired."
         : err instanceof ApiRequestError && err.detail
           ? err.detail
           : fallback,
   };
 }
 
-function Editor({
-  entryId,
-  token,
-  onExpired,
-}: {
-  entryId: number;
-  token: string;
-  onExpired: () => void;
-}) {
+function Editor({ entryId, token }: { entryId: number; token: string }) {
+  // latest token for requests, without reloading the team when it's renewed
+  const tokenRef = useRef(token);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+  const [reload, setReload] = useState(0);
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [saved, setSaved] = useState<PrivatePick[]>([]);
   const [meta, setMeta] = useState<{
@@ -185,7 +209,7 @@ function Editor({
 
   useEffect(() => {
     let cancelled = false;
-    getPrivateTeam(entryId, token)
+    getPrivateTeam(entryId, tokenRef.current)
       .then((d) => {
         if (cancelled) return;
         setSaved(d.picks);
@@ -193,18 +217,20 @@ function Editor({
         setMeta({ event: d.next_event, chips: d.chips });
         setLoad({ status: "ok" });
       })
-      .catch(
-        (err) =>
-          !cancelled &&
-          setLoad({
-            status: "error",
-            ...errorOf(err, "Could not load your team from FPL — try again"),
-          }),
-      );
+      .catch(async (err) => {
+        if (cancelled) return;
+        const e = errorOf(err, "Could not load your team from FPL — try again");
+        // rejected token: renew it and load again (or fall back to sign-in)
+        if (e.expired && (await recoverFplToken())) {
+          if (!cancelled) setReload((n) => n + 1);
+          return;
+        }
+        if (!cancelled) setLoad({ status: "error", ...e });
+      });
     return () => {
       cancelled = true;
     };
-  }, [entryId, token]);
+  }, [entryId, reload]);
 
   const dirty = useMemo(
     () => signature(picks) !== signature(saved),
@@ -276,24 +302,29 @@ function Editor({
   async function save() {
     setSaving(true);
     setNotice(null);
+    const lineup = picks.map((p) => ({
+      element: p.element,
+      position: p.squad_position,
+      is_captain: p.is_captain,
+      is_vice_captain: p.is_vice_captain,
+    }));
     try {
-      const d = await savePickTeam(
-        entryId,
-        token,
-        picks.map((p) => ({
-          element: p.element,
-          position: p.squad_position,
-          is_captain: p.is_captain,
-          is_vice_captain: p.is_vice_captain,
-        })),
-      );
+      let d;
+      try {
+        d = await savePickTeam(entryId, tokenRef.current, lineup);
+      } catch (err) {
+        // token rejected: renew it once and retry
+        if (!errorOf(err, "").expired) throw err;
+        const fresh = await recoverFplToken();
+        if (!fresh) throw err;
+        d = await savePickTeam(entryId, fresh, lineup);
+      }
       setSaved(d.picks);
       setPicks(d.picks);
       setMeta({ event: d.next_event, chips: d.chips });
       setNotice({ ok: true, text: "Saved to FPL ✓" });
     } catch (err) {
       const e = errorOf(err, "Could not save — try again");
-      if (e.expired) return onExpired();
       setNotice({ ok: false, text: e.message });
     } finally {
       setSaving(false);
@@ -321,10 +352,10 @@ function Editor({
         {load.expired && (
           <button
             type="button"
-            onClick={onExpired}
+            onClick={signOutFpl}
             className="bg-accent mt-3 rounded-md px-3 py-1.5 font-medium text-white dark:text-neutral-900"
           >
-            Paste a new token
+            Sign in again
           </button>
         )}
       </div>
@@ -531,9 +562,7 @@ function Tile({
         <div className="truncate bg-white px-1 py-0.5 text-[10px] font-semibold text-neutral-900 sm:text-sm">
           {p.web_name}
         </div>
-        <div className="truncate bg-[#37003c] py-0.5 text-[10px] font-bold text-white sm:text-xs">
-          {p.team_short ?? "–"}
-        </div>
+        <NextOpponents p={p} />
       </div>
     </button>
   );

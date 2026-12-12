@@ -18,9 +18,18 @@ function subscribe(callback: () => void): () => void {
   };
 }
 
+// "off" after the user disconnects, so the browser extension doesn't connect
+// a team again on its own; connecting one by hand clears it
+const AUTO_CONNECT_KEY = "fpl-auto-connect";
+
 function setEntryId(id: string | null) {
-  if (id === null) localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, id);
+  if (id === null) {
+    localStorage.removeItem(KEY);
+    localStorage.setItem(AUTO_CONNECT_KEY, "off");
+  } else {
+    localStorage.setItem(KEY, id);
+    localStorage.removeItem(AUTO_CONNECT_KEY);
+  }
   listeners.forEach((cb) => cb());
 }
 

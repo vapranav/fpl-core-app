@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { normalizeToken, tokenExpiry, useFplToken } from "./fpl-token";
+import { FplSession } from "./fpl-session";
+import {
+  recoverFplToken,
+  signOutFpl,
+  tokenExpiry,
+  useFplRefresh,
+} from "./fpl-token";
 import { PlayerPhoto } from "./player-photo";
-import { inputClass } from "./select";
 import {
   ApiRequestError,
-  getMe,
   getPrivateTeam,
   type PrivateChip,
   type PrivateTeam as PrivateTeamData,
@@ -35,109 +39,13 @@ function fmtExpiry(exp: Date | null): string | null {
 
 /**
  * The token-protected part of My Team: selling prices, free transfers and chip
- * availability. Needs the user's own FPL access token (see the extension).
+ * availability. Needs the user signed in to FPL (see the extension).
  */
 export function PrivateTeam({ entryId }: { entryId: number }) {
-  const [token, setToken] = useFplToken();
-  if (token === null)
-    return <TokenForm entryId={entryId} onSave={(t) => setToken(t)} />;
   return (
-    <PrivateView
-      key={token}
-      entryId={entryId}
-      token={token}
-      onForget={() => setToken(null)}
-    />
-  );
-}
-
-// ---- token entry ------------------------------------------------------------
-
-export function TokenForm({
-  entryId,
-  onSave,
-  title = "Unlock private team data",
-  blurb = "Selling prices, free transfers and remaining chips are only visible to you on FPL. Paste your FPL access token to see them here.",
-}: {
-  entryId: number;
-  onSave: (token: string) => void;
-  title?: string;
-  blurb?: string;
-}) {
-  const [value, setValue] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const token = normalizeToken(value);
-    if (!token) {
-      setError("Paste your FPL access token");
-      return;
-    }
-    setChecking(true);
-    setError(null);
-    try {
-      const me = await getMe(token);
-      if (me.entry_id !== entryId) {
-        setError(
-          `That token belongs to team ${me.entry_id}, not ${entryId}. Connect that team instead, or sign in to FPL with the right account.`,
-        );
-        setChecking(false);
-        return;
-      }
-      onSave(token);
-    } catch (err) {
-      setError(
-        err instanceof ApiRequestError && err.status === 401
-          ? "FPL rejected that token — it may have expired. Copy a fresh one."
-          : "Could not check the token with FPL — try again",
-      );
-      setChecking(false);
-    }
-  }
-
-  return (
-    <section className="border-border bg-surface mb-6 rounded-lg border p-4 sm:p-6">
-      <h2 className="font-display text-lg font-semibold">{title}</h2>
-      <p className="text-muted mt-1 text-sm">
-        {blurb} The FPL Core browser extension (Chrome or Firefox) copies it in
-        one click from a signed-in fantasy.premierleague.com tab, and fills it
-        in here automatically for any team it has a token for.
-      </p>
-      <form
-        onSubmit={onSubmit}
-        className="mt-4 flex flex-col gap-2 sm:flex-row"
-      >
-        <label htmlFor="fpl-token" className="sr-only">
-          FPL access token
-        </label>
-        <input
-          id="fpl-token"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="eyJhbGciOi…"
-          className={`${inputClass} min-w-0 flex-1 font-mono`}
-        />
-        <button
-          type="submit"
-          disabled={checking}
-          className="bg-accent rounded-md px-4 py-2 text-sm font-medium text-white disabled:opacity-60 dark:text-neutral-900"
-        >
-          {checking ? "Checking…" : "Save token"}
-        </button>
-      </form>
-      {error && (
-        <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>
-      )}
-      <p className="text-muted mt-2 text-xs">
-        Stored only in this browser and sent to FPL through our API, which never
-        keeps it. FPL tokens expire after a while; copy a fresh one when asked.
-      </p>
-    </section>
+    <FplSession entryId={entryId}>
+      {(token) => <PrivateView key={token} entryId={entryId} token={token} />}
+    </FplSession>
   );
 }
 
@@ -148,17 +56,12 @@ type LoadState =
   | { status: "error"; message: string; expired: boolean }
   | { status: "ok"; data: PrivateTeamData };
 
-function PrivateView({
-  entryId,
-  token,
-  onForget,
-}: {
-  entryId: number;
-  token: string;
-  onForget: () => void;
-}) {
+function PrivateView({ entryId, token }: { entryId: number; token: string }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  const expiry = fmtExpiry(tokenExpiry(token));
+  const renews = useFplRefresh()?.entry === String(entryId);
+  const expiry = renews
+    ? "renews automatically"
+    : fmtExpiry(tokenExpiry(token));
 
   useEffect(() => {
     let cancelled = false;
@@ -167,6 +70,8 @@ function PrivateView({
       .catch((err: unknown) => {
         if (cancelled) return;
         const status = err instanceof ApiRequestError ? err.status : 0;
+        // renew and come back with a new token (this view is keyed by it)
+        if (status === 401) return void recoverFplToken();
         setState({
           status: "error",
           expired: status === 401,
@@ -188,15 +93,15 @@ function PrivateView({
       <h2 className="font-display text-lg font-semibold">
         Next deadline{" "}
         <span className="text-muted text-xs font-normal">
-          · private{expiry ? ` · token ${expiry}` : ""}
+          · private{expiry ? ` · sign-in ${expiry}` : ""}
         </span>
       </h2>
       <button
         type="button"
-        onClick={onForget}
+        onClick={signOutFpl}
         className="border-border bg-background text-muted hover:text-foreground rounded-md border px-3 py-1 text-xs"
       >
-        Remove token
+        Sign out of FPL
       </button>
     </div>
   );
@@ -220,10 +125,10 @@ function PrivateView({
           {state.expired && (
             <button
               type="button"
-              onClick={onForget}
+              onClick={signOutFpl}
               className="bg-accent mt-3 rounded-md px-3 py-1.5 text-sm font-medium text-white dark:text-neutral-900"
             >
-              Paste a new token
+              Sign in again
             </button>
           )}
         </div>
