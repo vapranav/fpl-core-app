@@ -43,13 +43,21 @@ function FixturePill({ f, avgElo }: { f: NextFixture; avgElo: number }) {
 export default async function DifferentialsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ max_ownership?: string; position?: string }>;
+  searchParams: Promise<{
+    max_ownership?: string;
+    position?: string;
+    available_only?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const maxOwnership = sp.max_ownership ?? "10";
+  // Available-only is the default: injured/suspended players pollute the
+  // rankings otherwise. The checkbox opts OUT (available_only=false).
+  const availableOnly = sp.available_only !== "false";
   const data = await getDifferentials({
     max_ownership: maxOwnership,
     position: sp.position,
+    available_only: availableOnly ? "true" : "false",
   });
 
   return (
@@ -80,6 +88,17 @@ export default async function DifferentialsPage({
             </option>
           ))}
         </Select>
+        {/* unchecked submits nothing = default (available only) */}
+        <label className="text-muted flex items-center gap-1.5 text-sm">
+          <input
+            type="checkbox"
+            name="available_only"
+            value="false"
+            defaultChecked={!availableOnly}
+            className="accent-accent"
+          />
+          Include injured/suspended
+        </label>
         <button
           type="submit"
           className="bg-accent rounded-md px-4 py-2 text-sm font-medium text-white dark:text-neutral-900"

@@ -37,15 +37,17 @@ FILES = {
     # cumulative snapshot history; last row duplicates (id=1, gw=2) - the
     # loader must keep the last occurrence (total_points 99)
     "data/2099-2000/playerstats.csv": (
-        "id,gw,total_points,event_points,now_cost,form,expected_goals,expected_assists,minutes,points_per_game,selected_by_percent,starts,penalties_order,corners_and_indirect_freekicks_order,defensive_contribution_per_90\n"
-        "1,1,6,6,9.5,6.0,0.8,0.1,90,6.0,25.0,1,1,,1.0\n"
-        "1,2,12,6,9.5,6.0,,0.2,990,5.5,26.0,2,1,,1.0\n"
-        "2,1,2,2,6.0,2.0,0.1,0.05,90,2.0,10.0,1,,1,8.0\n"
-        "2,2,5,3,6.0,3.5,0.2,0.1,990,2.5,11.0,2,,1,8.0\n"
-        "3,1,4,4,4.5,4.0,0.0,0.02,90,4.0,5.0,1,,,12.0\n"
-        "3,2,4,0,4.5,2.0,0.0,0.03,990,2.0,5.0,2,,,12.0\n"
-        "4,2,3,3,9.0,6.0,0.9,0.4,990,1.5,1.0,1,,1,8.0\n"
-        "1,2,99,6,9.5,6.0,,0.2,990,5.5,26.0,2,1,,1.0\n"
+        "id,gw,total_points,event_points,now_cost,form,expected_goals,expected_assists,minutes,points_per_game,selected_by_percent,starts,penalties_order,corners_and_indirect_freekicks_order,defensive_contribution_per_90,status,news,chance_of_playing_this_round\n"
+        "1,1,6,6,9.5,6.0,0.8,0.1,90,6.0,25.0,1,1,,1.0,a,,100\n"
+        "1,2,12,6,9.5,6.0,,0.2,990,5.5,26.0,2,1,,1.0,a,,100\n"
+        "2,1,2,2,6.0,2.0,0.1,0.05,90,2.0,10.0,1,,1,8.0,a,,100\n"
+        # Playmaker (player_id 2) is flagged injured at GW2: availability
+        # filters must drop him from players/differentials/defcon results
+        "2,2,5,3,6.0,3.5,0.2,0.1,990,2.5,11.0,2,,1,8.0,i,Hamstring injury,0\n"
+        "3,1,4,4,4.5,4.0,0.0,0.02,90,4.0,5.0,1,,,12.0,a,,100\n"
+        "3,2,4,0,4.5,2.0,0.0,0.03,990,2.0,5.0,2,,,12.0,a,,100\n"
+        "4,2,3,3,9.0,6.0,0.9,0.4,990,1.5,1.0,1,,1,8.0,a,,100\n"
+        "1,2,99,6,9.5,6.0,,0.2,990,5.5,26.0,2,1,,1.0,a,,100\n"
     ),
     "data/2099-2000/gameweek_summaries.csv": (
         "id,name,deadline_time,finished,is_current,highest_score\n"

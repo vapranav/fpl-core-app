@@ -173,6 +173,9 @@ def players(
     team_code: int | None = None,
     position: str | None = Query(None, pattern="^(Goalkeeper|Defender|Midfielder|Forward)$"),
     search: str | None = None,
+    # FPL availability flag: a=vailable, d=oubtful, i=njured, s=uspended,
+    # u=navailable. Rows without a stats snapshot are treated as available.
+    status: str | None = Query(None, pattern="^(a|d|i|s|u|n)$"),
     sort: str = Query("total_points"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     limit: int = Query(50, ge=1, le=500),
@@ -198,6 +201,8 @@ def players(
         q = q.where(Player.position == position)
     if search:
         q = q.where(Player.web_name.ilike(f"%{search}%"))
+    if status:
+        q = q.where(func.coalesce(PlayerStats.status, "a") == status)
 
     direction = asc if order == "asc" else desc
     if sort in _PER_90_OF:
@@ -532,6 +537,9 @@ def differentials(
     season: str | None = None,
     max_ownership: float = Query(10.0, ge=0, le=100),
     position: str | None = Query(None, pattern="^(Goalkeeper|Defender|Midfielder|Forward)$"),
+    # Drop injured/suspended/doubtful players (FPL status != 'a'); missing
+    # snapshots count as available.
+    available_only: bool = False,
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
@@ -590,6 +598,8 @@ def differentials(
             func.coalesce(PlayerStats.minutes, 0) >= 270,
         )
     )
+    if available_only:
+        q = q.where(func.coalesce(PlayerStats.status, "a") == "a")
     if position:
         q = q.where(Player.position == position)
 
@@ -659,6 +669,8 @@ def defcon(
     season: str | None = None,
     position: str | None = Query(None, pattern="^(Goalkeeper|Defender|Midfielder|Forward)$"),
     min_minutes: int = Query(270, ge=0),
+    # Drop injured/suspended/doubtful players (FPL status != 'a').
+    available_only: bool = False,
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
@@ -672,6 +684,18 @@ def defcon(
     """
     season = _season(db, season)
     team_names = dict(db.execute(select(Team.code, Team.name).where(Team.season == season)).all())
+    flagged: set[int] = set()
+    if available_only:
+        gw = _latest_gw(db, season)
+        flagged = set(
+            db.scalars(
+                select(PlayerStats.id).where(
+                    PlayerStats.season == season,
+                    PlayerStats.gw == gw,
+                    func.coalesce(PlayerStats.status, "a") != "a",
+                )
+            ).all()
+        )
 
     per_player: dict[int, dict] = {}
     for pms, m in db.execute(
@@ -725,6 +749,8 @@ def defcon(
 
     rows = []
     for p in db.scalars(q).all():
+        if p.player_id in flagged:
+            continue
         a = per_player.get(p.player_id)
         if a is None or a["played"] == 0 or a["minutes"] < min_minutes:
             continue
