@@ -4,6 +4,7 @@ import { FixtureStrip } from "@/components/fixture-strip";
 import { PlayerPhoto } from "@/components/player-photo";
 import { SearchBar } from "@/components/search-bar";
 import { Select } from "@/components/select";
+import { StatusChip } from "@/components/status-chip";
 import {
   badgeUrl,
   getFdr,
@@ -68,6 +69,7 @@ export default async function PlayersPage({
     position: sp.position,
     team_code: sp.team_code,
     search: sp.search,
+    status: sp.status,
     sort: sp.sort ?? "total_points",
     order: sp.order ?? "desc",
     limit: String(PAGE_SIZE),
@@ -139,6 +141,14 @@ export default async function PlayersPage({
               {t.name}
             </option>
           ))}
+        </Select>
+        <Select name="status" defaultValue={query.status ?? ""} autoSubmit>
+          <option value="">Any availability</option>
+          <option value="a">Available</option>
+          <option value="d">Doubtful</option>
+          <option value="i">Injured</option>
+          <option value="s">Suspended</option>
+          <option value="u">Unavailable</option>
         </Select>
         <input type="hidden" name="sort" value={query.sort} />
         <input type="hidden" name="order" value={query.order} />
@@ -245,6 +255,7 @@ export default async function PlayersPage({
                     >
                       {p.web_name}
                     </Link>
+                    <StatusChip stats={p.stats} />
                   </div>
                 </td>
                 <td className="px-3 py-1.5">

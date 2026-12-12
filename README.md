@@ -93,14 +93,14 @@ the background.
 | `GET /api/seasons` | loaded seasons |
 | `GET /api/teams?season=` | teams with Elo, badge URLs |
 | `GET /api/gameweeks?season=` | GW calendar, deadlines |
-| `GET /api/players` | filter/sort/paginate; `team_code` `position` `search` |
+| `GET /api/players` | filter/sort/paginate; `team_code` `position` `search` `status` (a/d/i/s/u availability) |
 | `GET /api/players/{id}` | detail + latest-GW stats + club history |
 | `GET /api/players/{id}/gameweeks` | per-GW FPL stats |
 | `GET /api/players/{id}/matches` | per-match stats + match context |
 | `GET /api/search/players?q=` | typeahead suggestions (slim, points-ordered) |
-| `GET /api/differentials` | low-ownership + form + fixture ease score |
+| `GET /api/differentials` | low-ownership + form + fixture ease score; `available_only` drops flagged players |
 | `GET /api/rotation-risk?days=` | midweek matches + historical minutes delta |
-| `GET /api/defcon` | CBIT per-90 leaderboard + threshold rate |
+| `GET /api/defcon` | CBIT per-90 leaderboard + threshold rate; `available_only` drops flagged players |
 | `GET /api/matches` | all comps; `gw` `team_code` `finished` filters |
 | `GET /api/matches/{id}/timeline` | shots, momentum, xG-by-minute |
 | `POST /api/admin/refresh` | force re-ingestion (`X-Admin-Token` when set) |
