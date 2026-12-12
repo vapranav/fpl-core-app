@@ -7,6 +7,7 @@ whole response.
 """
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -60,6 +61,58 @@ def chips_used(history: dict[str, Any] | None) -> list[dict[str, Any]] | None:
         ({"name": c["name"], "event": c["event"]} for c in history.get("chips", [])),
         key=lambda c: c["event"],
     )
+
+
+def build_league_swings(
+    my_picks: list[dict],
+    rival_picks: list[list[dict]],
+    live: dict[int, dict],
+    players: dict[int, dict],
+) -> dict[str, list[dict]]:
+    """Each player's points contribution to your lead over the average rival."""
+    differentials: list[dict] = []
+    threats: list[dict] = []
+    result = {"differentials": differentials, "threats": threats}
+    if not rival_picks:
+        return result
+
+    mine = {p["element"]: p["multiplier"] for p in my_picks}
+    rival_total: Counter[int] = Counter()
+    for picks in rival_picks:
+        for pick in picks:
+            rival_total[pick["element"]] += pick["multiplier"]
+
+    count = len(rival_picks)
+    for element in mine.keys() | rival_total.keys():
+        my_multiplier = mine.get(element, 0)
+        gap = my_multiplier * count - rival_total[element]
+        if gap == 0:
+            continue
+        points = live.get(element, {}).get("total_points", 0)
+        swing = points * gap
+        # A player on zero points can still help or hurt with a future return.
+        rows = differentials if (swing or gap) > 0 else threats
+        rows.append(
+            {
+                "element": element,
+                "web_name": players.get(element, {}).get("web_name") or f"#{element}",
+                "my_multiplier": my_multiplier,
+                "rival_eo": 100 * rival_total[element] / count,
+                "points": points,
+                "swing": swing / count,
+            }
+        )
+
+    for rows in result.values():
+        rows.sort(
+            key=lambda row: (
+                -abs(row["swing"]),
+                -abs(100 * row["my_multiplier"] - row["rival_eo"]),
+                row["web_name"],
+                row["element"],
+            )
+        )
+    return result
 
 
 def build_overlap(

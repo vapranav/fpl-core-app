@@ -54,7 +54,9 @@ npm run lint && npm run format && npm run typecheck # eslint / prettier / next t
 - SQLite uses **WAL + busy_timeout** — the ETL writes while reads continue.
   Don't disable this.
 - Images are never stored: `player_code` / `team_code` → official PL CDN
-  URLs (110x140 for players — best coverage).
+  URLs. Player photos use the `premierleague25/photos/players/110x140/{code}.png`
+  path — the old `premierleague/photos/.../p{code}.png` one misses ~40% of
+  current players.
 - The FPL manager features use only **public, unauthenticated** official
   endpoints. Never add credential handling; entry ids live in the browser.
 

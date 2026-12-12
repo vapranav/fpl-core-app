@@ -27,26 +27,38 @@ const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
 export function ManagerSeason({
   entryId,
   history,
+  initialGameweek,
 }: {
   entryId: number;
   history: ManagerHistory;
+  initialGameweek?: number;
 }) {
   const { series, chips } = history;
   const last = series.at(-1)?.event ?? null;
-  const [selected, setSelected] = useState<number | null>(last);
+  const [selected, setSelected] = useState(initialGameweek ?? last);
 
   if (series.length === 0)
     return <p className="text-muted text-sm">No gameweeks played yet.</p>;
 
   const chipAt = new Map(chips.map((c) => [c.event, c.name]));
+  const gameweekSquad = selected !== null && (
+    <section>
+      <SectionTitle
+        title={`GW${selected} squad`}
+        hint="Picks become public at each gameweek's deadline."
+      />
+      <GameweekSquad entryId={entryId} gw={selected} />
+    </section>
+  );
   return (
     <div className="space-y-8">
+      {initialGameweek !== undefined && gameweekSquad}
       <Summary series={series} chips={chips} />
 
       <section>
         <SectionTitle
           title="Points by gameweek"
-          hint="Click a gameweek to see that week's squad below."
+          hint="Click a gameweek to change the displayed squad."
         />
         <SeasonChart
           series={series}
@@ -77,15 +89,7 @@ export function ManagerSeason({
         </div>
       </section>
 
-      {selected !== null && (
-        <section>
-          <SectionTitle
-            title={`GW${selected} squad`}
-            hint="Picks become public at each gameweek's deadline."
-          />
-          <GameweekSquad entryId={entryId} gw={selected} />
-        </section>
-      )}
+      {initialGameweek === undefined && gameweekSquad}
 
       <section>
         <SectionTitle title="Gameweek by gameweek" />

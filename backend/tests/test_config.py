@@ -35,7 +35,9 @@ def test_llm_key_from_env_file(tmp_path, monkeypatch):
 
 
 def test_player_photo_url():
-    assert player_photo_url(223094).endswith("/photos/players/250x250/p223094.png")
+    assert player_photo_url(223094) == (
+        "https://resources.premierleague.com/premierleague25/photos/players/110x140/223094.png"
+    )
     assert player_photo_url(None) is None
 
 

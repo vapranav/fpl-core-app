@@ -32,16 +32,23 @@ const missingEndpoint = (r: { status: number | null; detail: string | null }) =>
 const OLD_API =
   "This API doesn't have the league features yet (it's running an older version).";
 
-export function useLoad<T>(key: string | null, load: () => Promise<T>) {
+export function useLoad<T>(
+  key: string | null,
+  load: () => Promise<T>,
+  refreshMs?: number,
+) {
   const [res, setRes] = useState<Loaded<T> | null>(null);
   useEffect(() => {
     if (key === null) return;
     let cancelled = false;
-    load()
-      .then((data) => {
+    let loading = false;
+    async function run() {
+      if (key === null || loading) return;
+      loading = true;
+      try {
+        const data = await load();
         if (!cancelled) setRes({ key, ok: true, data });
-      })
-      .catch((err: unknown) => {
+      } catch (err) {
         if (!cancelled)
           setRes({
             key,
@@ -49,13 +56,23 @@ export function useLoad<T>(key: string | null, load: () => Promise<T>) {
             status: err instanceof ApiRequestError ? err.status : null,
             detail: err instanceof ApiRequestError ? err.detail : null,
           });
-      });
+      } finally {
+        loading = false;
+      }
+    }
+    void run();
+    const timer = refreshMs
+      ? window.setInterval(() => {
+          if (!document.hidden) void run();
+        }, refreshMs)
+      : undefined;
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
     // `load` is rebuilt every render; `key` captures everything it depends on
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, refreshMs]);
   // a result for an earlier key means the current one is still loading
   return key !== null && res?.key === key ? res : null;
 }
@@ -141,6 +158,9 @@ function SeasonComparison({
   else if (res.data.members.every((m) => m.series.length === 0))
     body = <p className={muted}>No gameweeks played yet.</p>;
   else {
+    const myGameweeks = new Set(
+      res.data.members.find((m) => m.entry === me)?.series.map((g) => g.event),
+    );
     const series = res.data.members.map((m, i) => ({
       name: m.entry === me ? `${m.player_name} (you)` : m.player_name,
       color: SERIES_COLORS[i % SERIES_COLORS.length],
@@ -156,10 +176,20 @@ function SeasonComparison({
           reversed={metric === "overall_rank"}
           zeroBased={metric !== "overall_rank" && metric !== "value"}
           format={metric === "value" ? (v) => `£${v.toFixed(1)}m` : compact}
+          pointHref={
+            myGameweeks.size
+              ? (gw) =>
+                  myGameweeks.has(gw)
+                    ? `/managers/${me}?league=${leagueId}&gw=${gw}`
+                    : undefined
+              : undefined
+          }
         />
         <p className="text-muted text-xs">
           {res.data.members.length} managers: the league&apos;s top 20
           {me ? " and you" : ""}. Click a name to hide or show their line.
+          {myGameweeks.size > 0 &&
+            " Click a dot to see your points for that gameweek."}
         </p>
       </>
     );

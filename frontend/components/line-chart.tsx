@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useState } from "react";
 import { needsOutline } from "@/lib/kit-colors";
 
@@ -36,10 +37,27 @@ const PAD = { top: 12, right: 16, bottom: 28, left: 52 };
 
 type Pt = [number, number];
 
-function niceMax(v: number): number {
-  if (v <= 0) return 1;
-  const step = 10 ** Math.floor(Math.log10(v));
-  return Math.ceil(v / step) * step;
+// axis labels for big numbers (ranks): "214.7K", "1.1M"; the hover readout
+// keeps the exact value
+const compact = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** Round axis ticks covering lo..hi: about `count` steps of 1, 2, 2.5 or 5
+ * times a power of ten (e.g. 0, 1M, 2M, 3M, 4M). */
+function niceTicks(lo: number, hi: number, count = 4): number[] {
+  if (hi <= lo) hi = lo + 1;
+  const raw = (hi - lo) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
+  const start = Math.floor(lo / step) * step;
+  const end = Math.ceil(hi / step) * step;
+  const ticks: number[] = [];
+  // rounding keeps 0.1 + 0.2 style float noise out of the labels
+  for (let v = start; v <= end + step / 2; v += step)
+    ticks.push(Math.round(v * 1e6) / 1e6);
+  return ticks;
 }
 
 const sign = (v: number) => (v < 0 ? -1 : 1);
@@ -94,6 +112,7 @@ export function LineChart({
   format = (v) => v.toLocaleString("en-GB"),
   reversed = false,
   zeroBased = true,
+  pointHref,
 }: {
   series: LineSeries[];
   xLabel?: string;
@@ -102,6 +121,7 @@ export function LineChart({
   reversed?: boolean;
   /** start the y axis at 0; off for ranks, which would squash every line */
   zeroBased?: boolean;
+  pointHref?: (x: number) => string | undefined;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -117,8 +137,9 @@ export function LineChart({
 
   const lo = ys.length ? Math.min(...ys) : 0;
   const hi = ys.length ? Math.max(...ys) : 1;
-  const minY = zeroBased ? Math.min(0, lo) : lo;
-  const maxY = zeroBased ? niceMax(hi) : hi === lo ? lo + 1 : hi;
+  const yTicks = niceTicks(zeroBased ? Math.min(0, lo) : lo, hi);
+  const minY = yTicks[0];
+  const maxY = yTicks[yTicks.length - 1];
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const x0 = xs[0];
@@ -128,7 +149,11 @@ export function LineChart({
   const py = (y: number) =>
     PAD.top + (reversed ? frac(y) : 1 - frac(y)) * innerH;
 
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + t * (maxY - minY));
+  // the axis has room for ~6 characters: shorten big numbers to fit
+  const tickLabel = (v: number) =>
+    Math.max(Math.abs(minY), Math.abs(maxY)) >= 10_000
+      ? compact.format(v)
+      : format(v);
   const xEvery = Math.ceil(xs.length / 12);
   // dots on every point read well for a handful of lines, not for 20
   const dotR = visible.length <= 6 ? 3 : 0;
@@ -191,7 +216,7 @@ export function LineChart({
             className="text-muted h-auto w-full touch-pan-x"
             onPointerMove={onMove}
             onPointerLeave={() => setHover(null)}
-            role="img"
+            role={pointHref ? "group" : "img"}
             aria-label={`Line chart of ${series.map((s) => s.name).join(", ")}`}
           >
             {yTicks.map((t) => (
@@ -212,7 +237,7 @@ export function LineChart({
                   fill="currentColor"
                   className="text-[12px]"
                 >
-                  {format(Math.round(t * 10) / 10)}
+                  {tickLabel(t)}
                 </text>
               </g>
             ))}
@@ -280,13 +305,13 @@ export function LineChart({
                       pathLength={1}
                       className="chart-line-draw"
                     />
-                    {dotR > 0 &&
+                    {(dotR > 0 || (pointHref && s.emphasis)) &&
                       pts.map(([cx, cy]) => (
                         <circle
                           key={cx}
                           cx={cx}
                           cy={cy}
-                          r={dotR}
+                          r={dotR || 3}
                           fill={s.color}
                           stroke={outline ? OUTLINE : s.color}
                           className="chart-dot-fade"
@@ -312,6 +337,35 @@ export function LineChart({
                     />
                   )),
               )}
+            {pointHref &&
+              xs.map((x) => {
+                const href = pointHref(x);
+                if (!href) return null;
+                const dots = drawOrder.flatMap((s) =>
+                  s.data.filter((d) => d.x === x && d.y !== null),
+                );
+                if (dots.length === 0) return null;
+                return (
+                  <Link
+                    key={x}
+                    href={href}
+                    prefetch={false}
+                    aria-label={`View your Gameweek ${x} points`}
+                    className="group cursor-pointer"
+                  >
+                    {dots.map((d, i) => (
+                      <circle
+                        key={i}
+                        cx={px(x)}
+                        cy={py(d.y!)}
+                        r={9}
+                        fill="transparent"
+                        className="group-focus-visible:stroke-foreground stroke-2"
+                      />
+                    ))}
+                  </Link>
+                );
+              })}
           </svg>
           {hover !== null && readout.length > 0 && (
             <div

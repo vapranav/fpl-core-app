@@ -36,6 +36,7 @@ from .fpl_client import (
 from .leagues import (
     DEFAULT_HISTORY_MEMBERS,
     MAX_MEMBERS,
+    build_league_swings,
     build_overlap,
     chips_used,
     fan_out,
@@ -1333,6 +1334,55 @@ def league_overlap(
     return {"league_id": league_id, "entry_id": entry, "gw": gw, **result}
 
 
+@api.get("/leagues/{league_id}/differentials")
+def league_differentials(
+    league_id: int,
+    entry: int = Query(..., gt=0),
+    db: Session = Depends(get_db),
+):
+    """Live points swings compared with the other managers in a mini-league."""
+    page = 1
+    entries = set()
+    while True:
+        data = _upstream(get_league_standings, league_id, page)
+        if data is None or "standings" not in data:
+            raise HTTPException(404, "league not found")
+        if data.get("league", {}).get("league_type") == "s":
+            raise HTTPException(422, "This comparison is available for mini-leagues only.")
+        standings = data["standings"]
+        entries.update(row["entry"] for row in standings.get("results", []))
+        if not standings.get("has_next"):
+            break
+        page += 1
+
+    if entry not in entries:
+        raise HTTPException(404, "Your connected team is not in this league.")
+    me = _upstream(get_entry, entry)
+    gw = me.get("current_event") if me else None
+    if not gw:
+        raise HTTPException(404, "Gameweek picks are not available yet.")
+    mine = _upstream(get_picks, entry, gw)
+    if not mine or not mine.get("picks"):
+        raise HTTPException(404, f"Your picks for GW{gw} are not available yet.")
+    live = _live_stats(gw)
+    if not live:
+        raise HTTPException(502, "Live gameweek points are temporarily unavailable.")
+
+    rival_entries = sorted(entries - {entry})
+    rivals = [
+        pk["picks"]
+        for pk in fan_out(lambda eid: get_picks(eid, gw), rival_entries)
+        if pk and pk.get("picks")
+    ]
+    elements = {pick["element"] for lineup in [mine["picks"], *rivals] for pick in lineup}
+    return {
+        "gw": gw,
+        "rival_count": len(rivals),
+        "total_rivals": len(rival_entries),
+        **build_league_swings(mine["picks"], rivals, live, _player_names(elements, db)),
+    }
+
+
 @api.get("/leagues/{league_id}/striking")
 def league_striking(
     league_id: int,
@@ -1410,7 +1460,29 @@ def league_awards(
         for r, h, t in zip(rows, histories, transfers, strict=True)
         if h and h.get("current")
     ]
-    gws = sorted({g["event"] for m in members for g in m.history["current"]})
+    try:
+        _, boot = get_bootstrap()
+        events = boot.get("events", [])
+        averages = {
+            e["id"]: e["average_entry_score"] for e in events if e.get("average_entry_score")
+        }
+        prices = {
+            p["id"]: (p["now_cost"], p["now_cost"] - (p.get("cost_change_start") or 0))
+            for p in boot.get("elements", [])
+        }
+        # only completed GWs count: FPL lists a GW in each history as soon as
+        # its deadline passes, at 0 points, which would win every "lowest" award
+        finished: set[int] | None = {e["id"] for e in events if e.get("finished")}
+    except (httpx.HTTPError, KeyError, TypeError):
+        averages, prices, finished = {}, {}, None
+    gws = sorted(
+        {
+            g["event"]
+            for m in members
+            for g in m.history["current"]
+            if finished is None or g["event"] in finished
+        }
+    )
     if not gws:
         result = {"league_id": league_id, "gw": None, "awards": [], "facts": []}
         _awards_cache[(league_id, limit)] = (time.monotonic(), result)
@@ -1427,24 +1499,17 @@ def league_awards(
     elements = {p["element"] for m in members for pk in m.picks.values() for p in pk["picks"]}
     elements |= {t[k] for m in members for t in m.transfers for k in ("element_in", "element_out")}
     names = {el: p["web_name"] for el, p in _player_names(elements, db).items()}
-    try:
-        _, boot = get_bootstrap()
-        averages = {
-            e["id"]: e["average_entry_score"]
-            for e in boot.get("events", [])
-            if e.get("average_entry_score")
-        }
-    except (httpx.HTTPError, KeyError, TypeError):
-        averages = {}
 
     last = gws[-1]
-    awards = build_awards(members, live, names, last, averages)
-    previous = build_awards(members, live, names, last - 1, averages) if len(gws) > 1 else []
+    awards = build_awards(members, live, names, last, averages, prices)
+    previous = (
+        build_awards(members, live, names, last - 1, averages, prices) if len(gws) > 1 else []
+    )
     result = {
         "league_id": league_id,
         "gw": last,
         "awards": with_changes(awards, previous),
-        "facts": build_facts(members, live, names, last),
+        "facts": build_facts(members, live, names, last, prices),
     }
     _awards_cache[(league_id, limit)] = (time.monotonic(), result)
     return result
@@ -1657,8 +1722,7 @@ def head_to_head_players(
                 **p,
                 "name": now["web_name"] if now else p["name"],  # today's spelling
                 "player_id": now["id"] if now else None,
-                # 110x140 has the best CDN coverage
-                "photo_url": player_photo_url(p["player_code"], "110x140"),
+                "photo_url": player_photo_url(p["player_code"]),
             }
         )
 

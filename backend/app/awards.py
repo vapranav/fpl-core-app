@@ -133,6 +133,7 @@ def build_awards(
     names: dict[int, str],
     upto: int,
     gw_averages: dict[int, int] | None = None,
+    prices: "Prices | None" = None,  # noqa: UP037 (defined below)
 ) -> list[dict[str, Any]]:
     """Season awards up to gameweek `upto`. Each award lists every tied
     winner, with a per-winner detail line. Awards nobody qualifies for
@@ -300,7 +301,83 @@ def build_awards(
         "autosub_addict", "🔄", "Autosub Addict", "Most automatic substitutions",
         f"{v} subs", w, lambda s: "Bench players auto-subbed in",
     )  # fmt: skip
+
+    # --- price rises ----------------------------------------------------------
+    if prices:
+        v, w = _best(stats, lambda s: _early_bird(s.m, prices, upto))
+        add(
+            "early_bird", "🐣", "Early Bird", "Most price rises caught by buying early",
+            f"+{_money(v[0])}", w,
+            lambda s: (lambda b: f"Best: {name(b[1])} {_money(b[2])} → {_money(b[3])} · GW{b[4]}")(
+                _early_bird(s.m, prices, upto)
+            ),
+        )  # fmt: skip
+        v, w = _best(stats, lambda s: _late_buys(s.m, live, prices, upto))
+        add(
+            "late_to_the_party", "🐌", "Late to the Party",
+            "Most players bought after their haul and price rise",
+            f"{v[0]} buy{'s' if v[0] != 1 else ''}", w,
+            lambda s: (lambda b: f"e.g. {name(b[1])} at {_money(b[2])} (was {_money(b[3])}) · GW{b[4]}")(
+                _late_buys(s.m, live, prices, upto)
+            ),
+        )  # fmt: skip
     return awards
+
+
+# element -> (current price, start-of-season price), in tenths of £m
+Prices = dict[int, tuple[int, int]]
+HAUL = 10  # points in a gameweek
+LATE_RISE = 3  # a buy is "late" once the player is £0.3m+ above his start price
+
+
+def _money(tenths: int) -> str:
+    return f"£{tenths / 10:.1f}m"
+
+
+def _cheapest_buys(m: Member, upto: int) -> dict[int, tuple[int, int]]:
+    """element -> (lowest price this member paid, that GW), up to `upto`."""
+    out: dict[int, tuple[int, int]] = {}
+    for t in m.transfers:
+        gw, cost = t.get("event"), t.get("element_in_cost")
+        if gw is None or cost is None or gw > upto:
+            continue
+        el = t["element_in"]
+        if el not in out or cost < out[el][0]:
+            out[el] = (cost, gw)
+    return out
+
+
+def _early_bird(m: Member, prices: Prices, upto: int) -> tuple[int, int, int, int, int] | None:
+    """(total rise since buying, then the biggest one: element, paid, now, GW)."""
+    gains = [
+        (prices[el][0] - cost, el, cost, prices[el][0], gw)
+        for el, (cost, gw) in _cheapest_buys(m, upto).items()
+        if el in prices and prices[el][0] > cost
+    ]
+    if not gains:
+        return None
+    best = max(gains)
+    return (sum(g[0] for g in gains), *best[1:])
+
+
+def _late_buys(
+    m: Member, live: dict, prices: Prices, upto: int
+) -> tuple[int, int, int, int, int] | None:
+    """(count of buys made after a haul in the 3 GWs before and a £0.3m+ rise
+    on the start price, then the priciest: element, paid, start price, GW)."""
+    late = []
+    for t in m.transfers:
+        gw, cost, el = t.get("event"), t.get("element_in_cost"), t["element_in"]
+        if gw is None or cost is None or gw > upto or el not in prices:
+            continue
+        start = prices[el][1]
+        hauled = any(_pts(live, g, el) >= HAUL for g in range(gw - 3, gw))
+        if hauled and cost - start >= LATE_RISE:
+            late.append((cost - start, el, cost, start, gw))
+    if not late:
+        return None
+    best = max(late)
+    return (len(late), *best[1:])
 
 
 def _favourite(s: _Stats, name: Callable[[int], str]) -> str:
@@ -342,6 +419,7 @@ def build_facts(
     live: dict[int, dict[int, dict]],
     names: dict[int, str],
     upto: int,
+    prices: Prices | None = None,
 ) -> list[str]:
     """League-wide "did you know?" one-liners that aren't awards."""
     stats = [s for s in (_stats(m, live, upto) for m in members) if s.gws]
@@ -432,6 +510,57 @@ def build_facts(
         cs = {s.captains[g][0] for s in stats if g in s.captains}
         if len(cs) == 1 and sum(1 for s in stats if g in s.captains) == len(stats):
             facts.append(f"In GW{g} everyone captained {name(cs.pop())}.")
+    if prices:
+        facts += _price_facts(stats, live, prices, upto, first, name)
+    return facts
+
+
+def _price_facts(stats, live, prices: Prices, upto: int, first, name) -> list[str]:
+    facts = []
+    # the same player bought cheapest and dearest in the league
+    paid: dict[int, list[tuple[int, _Stats]]] = {}
+    for s in stats:
+        for el, (cost, _) in _cheapest_buys(s.m, upto).items():
+            paid.setdefault(el, []).append((cost, s))
+    spreads = sorted(
+        (
+            (max(c for c, _ in buys) - min(c for c, _ in buys), el, buys)
+            for el, buys in paid.items()
+            if len(buys) > 1
+        ),
+        key=lambda x: (-x[0], x[1]),
+    )
+    for spread, el, buys in spreads[:2]:
+        if spread < LATE_RISE:
+            break
+        lo = min(buys, key=lambda b: b[0])
+        hi = max(buys, key=lambda b: b[0])
+        facts.append(
+            f"{first(lo[1])} bought {name(el)} at {_money(lo[0])}; "
+            f"{first(hi[1])} paid {_money(hi[0])}."
+        )
+    # the best-timed buy: hauls in the buy GW and the one after, and a price rise
+    timed = []
+    for s in stats:
+        for t in s.m.transfers:
+            gw, cost, el = t.get("event"), t.get("element_in_cost"), t["element_in"]
+            if gw is None or cost is None or gw > upto or el not in prices:
+                continue
+            hauls = [_pts(live, g, el) for g in (gw, gw + 1) if g <= upto]
+            hauls = [p for p in hauls if p >= HAUL]
+            if hauls and prices[el][0] > cost:
+                timed.append((sum(hauls), -gw, s.m.entry, el, cost, gw, hauls, s))
+    if timed:
+        *_, el, cost, gw, hauls, s = max(timed, key=lambda x: x[:3])
+        what = (
+            f"hauls of {' and '.join(map(str, hauls))}"
+            if len(hauls) > 1
+            else f"a {hauls[0]}-pointer"
+        )
+        facts.append(
+            f"{first(s)} bought {name(el)} at {_money(cost)} in GW{gw}, right before "
+            f"{what} — {name(el)} is now {_money(prices[el][0])}."
+        )
     return facts
 
 
