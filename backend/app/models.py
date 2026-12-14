@@ -139,8 +139,11 @@ PLAYER_STATS_FLOATS = [
     "clearances_blocks_interceptions",
     "recoveries",
     "tackles",
+    "chance_of_playing_this_round",
+    "chance_of_playing_next_round",
 ]
-PLAYER_STATS_STRINGS = ["status", "news"]
+# News/availability: status a|d|i|s|u; news is the FPL injury/suspension text.
+PLAYER_STATS_STRINGS = ["status", "news", "news_added"]
 
 PlayerStats = _make_model(
     "PlayerStats",

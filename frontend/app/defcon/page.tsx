@@ -24,12 +24,22 @@ function ThresholdBar({ rate }: { rate: number }) {
 export default async function DefconPage({
   searchParams,
 }: {
-  searchParams: Promise<{ position?: string; min_minutes?: string }>;
+  searchParams: Promise<{
+    position?: string;
+    min_minutes?: string;
+    available_only?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const position = sp.position ?? "";
   const minMinutes = sp.min_minutes ?? "270";
-  const data = await getDefcon({ position, min_minutes: minMinutes });
+  // default on: flagged players pollute the rankings (see differentials)
+  const availableOnly = sp.available_only !== "false";
+  const data = await getDefcon({
+    position,
+    min_minutes: minMinutes,
+    available_only: availableOnly ? "true" : "false",
+  });
 
   return (
     <main className="mx-auto max-w-6xl p-4 sm:p-6">
@@ -59,6 +69,17 @@ export default async function DefconPage({
             </option>
           ))}
         </Select>
+        {/* unchecked submits nothing = default (available only) */}
+        <label className="text-muted flex items-center gap-1.5 text-sm">
+          <input
+            type="checkbox"
+            name="available_only"
+            value="false"
+            defaultChecked={!availableOnly}
+            className="accent-accent"
+          />
+          Include injured/suspended
+        </label>
         <button
           type="submit"
           className="bg-accent rounded-md px-4 py-2 text-sm font-medium text-white dark:text-neutral-900"

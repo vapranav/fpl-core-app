@@ -63,6 +63,40 @@ def test_players_filters(client):
     assert [p["web_name"] for p in data["players"]] == ["Legend"]
 
 
+def test_players_status_filter(client):
+    # Playmaker is flagged injured at the latest GW; everyone else is available
+    data = client.get("/api/players", params={"status": "i"}).json()
+    assert [p["web_name"] for p in data["players"]] == ["Playmaker"]
+    assert data["players"][0]["stats"]["news"] == "Hamstring injury"
+    assert data["players"][0]["stats"]["chance_of_playing_this_round"] == 0
+
+    data = client.get("/api/players", params={"status": "a"}).json()
+    assert sorted(p["web_name"] for p in data["players"]) == ["Ace", "Striker", "Wall"]
+
+
+def test_differentials_available_only(client):
+    base = client.get(
+        "/api/differentials", params={"season": "2099-2000", "max_ownership": 30}
+    ).json()
+    assert "Playmaker" in [d["web_name"] for d in base["differentials"]]
+
+    filtered = client.get(
+        "/api/differentials",
+        params={"season": "2099-2000", "max_ownership": 30, "available_only": True},
+    ).json()
+    names = [d["web_name"] for d in filtered["differentials"]]
+    assert names == ["Striker", "Ace", "Wall"]
+
+
+def test_defcon_available_only(client):
+    filtered = client.get(
+        "/api/defcon",
+        params={"season": "2099-2000", "min_minutes": 0, "available_only": True},
+    ).json()
+    names = [p["web_name"] for p in filtered["players"]]
+    assert names == ["Wall", "Striker"]
+
+
 def test_players_pagination(client):
     page1 = client.get("/api/players", params={"limit": 2, "offset": 0}).json()
     page2 = client.get("/api/players", params={"limit": 2, "offset": 2}).json()

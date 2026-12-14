@@ -1,7 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LocalTime } from "@/components/local-time";
 import { PlayerPhoto } from "@/components/player-photo";
+import { AVAILABILITY } from "@/components/status-chip";
 import {
   badgeUrl,
   getPlayer,
@@ -178,6 +180,31 @@ export default async function PlayerPage({
           )}
         </div>
       </section>
+
+      {s?.status && AVAILABILITY[s.status] && (
+        <div
+          role="alert"
+          className={`mb-6 rounded-lg border px-4 py-3 text-sm ${s.status === "d" ? "border-amber-600/40 bg-amber-600/10" : "border-red-600/40 bg-red-600/10"}`}
+        >
+          <p className="font-semibold">
+            {AVAILABILITY[s.status].label}
+            {s.chance_of_playing_this_round != null &&
+              s.chance_of_playing_this_round < 100 && (
+                <> · {s.chance_of_playing_this_round}% chance this GW</>
+              )}
+            {s.chance_of_playing_next_round != null &&
+              s.chance_of_playing_next_round < 100 && (
+                <> · {s.chance_of_playing_next_round}% next GW</>
+              )}
+          </p>
+          {s.news && <p className="text-muted mt-0.5">{s.news}</p>}
+          {s.news_added && (
+            <p className="text-muted mt-0.5 text-xs">
+              Updated <LocalTime iso={s.news_added} />
+            </p>
+          )}
+        </div>
+      )}
 
       {s && (
         <section className="mb-8 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">

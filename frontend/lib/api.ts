@@ -8,6 +8,12 @@ const API_URL =
 export interface PlayerStats {
   total_points: number | null;
   event_points: number | null;
+  // FPL availability: a | d | i | s | u (null on missing snapshots)
+  status?: string | null;
+  news?: string | null;
+  news_added?: string | null;
+  chance_of_playing_this_round?: number | null;
+  chance_of_playing_next_round?: number | null;
   form: number | null;
   now_cost: number | null;
   selected_by_percent: number | null;
@@ -61,6 +67,7 @@ export interface PlayersQuery {
   team_code?: string;
   position?: string;
   search?: string;
+  status?: string;
   sort?: string;
   order?: string;
   limit?: string;
@@ -339,6 +346,7 @@ export function getDifferentials(q: {
   season?: string;
   max_ownership?: string;
   position?: string;
+  available_only?: string;
 }): Promise<DifferentialsResponse> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) if (v) qs.set(k, v);
@@ -423,6 +431,7 @@ export function getDefcon(q: {
   season?: string;
   position?: string;
   min_minutes?: string;
+  available_only?: string;
 }): Promise<DefconResponse> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) if (v) qs.set(k, v);
