@@ -3,6 +3,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   images: {
+    // Every image is a pre-sized CDN asset (110x140 photos, 50px badges,
+    // 110px shirts) — optimization adds nothing but consumes Vercel's
+    // limited free-tier quota. URL-path changes (e.g. the premierleague25
+    // migration) invalidate all cache keys at once and burn the quota in
+    // days, leaving uncached variants to 402.
+    unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "resources.premierleague.com" },
       // official kit images for the formation view
@@ -12,9 +18,6 @@ const nextConfig: NextConfig = {
         pathname: "/dist/img/shirts/**",
       },
     ],
-    // player photos/badges are keyed by code; a new photo means a new URL,
-    // so long edge caching is safe regardless of upstream cache headers
-    minimumCacheTTL: 2592000, // 30 days
   },
   turbopack: {
     rules: {
