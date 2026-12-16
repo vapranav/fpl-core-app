@@ -10,11 +10,18 @@ const H = 68; // standard pitch proportions
 // cls paints the SVG <circle> (fill-*), bg paints the HTML legend swatch
 // (bg-*) — fill-* is a no-op on non-SVG elements. Both must be static
 // strings so Tailwind generates them.
-const OUTCOME_STYLES: Record<string, { cls: string; bg: string; label: string }> = {
+const OUTCOME_STYLES: Record<
+  string,
+  { cls: string; bg: string; label: string }
+> = {
   goal: { cls: "fill-green-500", bg: "bg-green-500", label: "Goal" },
   save: { cls: "fill-sky-500", bg: "bg-sky-500", label: "Saved" },
   block: { cls: "fill-amber-500", bg: "bg-amber-500", label: "Blocked" },
-  "blocked-off-line": { cls: "fill-amber-500", bg: "bg-amber-500", label: "Blocked" },
+  "blocked-off-line": {
+    cls: "fill-amber-500",
+    bg: "bg-amber-500",
+    label: "Blocked",
+  },
   miss: { cls: "fill-neutral-400", bg: "bg-neutral-400", label: "Off target" },
   post: { cls: "fill-orange-500", bg: "bg-orange-500", label: "Woodwork" },
 };
