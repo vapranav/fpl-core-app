@@ -4,6 +4,7 @@ services:
     environment:
       DATABASE_URL: sqlite:////data/fpl.db
       SEASONS: ""            # e.g. "2025-2026,2026-2027" to limit
+      EXPLORE_DATA_DIR: "/data/explorer"
       REFRESH_HOUR: "8,18"
       REFRESH_MINUTE: "5"
       ADMIN_TOKEN: ""

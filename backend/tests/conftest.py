@@ -204,3 +204,14 @@ def clean_db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _explore_dir_tmp(tmp_path_factory):
+    """Keep Parquet exports (triggered by every refresh) out of the repo."""
+    from app.config import settings
+
+    original = settings.explore_data_dir
+    settings.explore_data_dir = str(tmp_path_factory.mktemp("explorer-data"))
+    yield
+    settings.explore_data_dir = original

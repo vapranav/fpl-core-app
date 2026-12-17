@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # if set, /api/admin/* requires header X-Admin-Token with this value
     admin_token: str = ""
+    explore_data_dir: str = "explorer-data"
 
     # Sentry: unset = fully disabled (dev, previews, contributors)
     sentry_dsn: str = ""

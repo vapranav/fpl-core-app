@@ -1,10 +1,14 @@
 """API routers."""
 
+import json
 import logging
+import re
 import time
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import asc, case, desc, func, select
 from sqlalchemy.orm import Session
@@ -65,6 +69,11 @@ from .transfers import build_suggestions
 
 api = APIRouter(prefix="/api")
 
+# only dataset files we generate: <dataset>_<season>.parquet
+EXPLORE_FILE_RE = re.compile(
+    r"^(players_current|player_gameweeks|player_matches|matches|fixtures)_[0-9]{4}-[0-9]{4}\.parquet$"
+)
+
 
 def _require_admin(x_admin_token: str | None = Header(None)):
     if settings.admin_token and x_admin_token != settings.admin_token:
@@ -108,6 +117,26 @@ def health(db: Session = Depends(get_db)):
         .limit(1)
     )
     return {"status": "ok", "last_refresh": last}
+
+
+@api.get("/explore/files")
+def explore_manifest():
+    """Manifest of exported Parquet datasets for the in-browser DuckDB explorer."""
+    manifest_path = Path(settings.explore_data_dir) / "manifest.json"
+    if not manifest_path.exists():
+        return {"generated_at": None, "files": []}
+    return json.loads(manifest_path.read_text())
+
+
+@api.get("/explore/files/{name}")
+def explore_file(name: str):
+    """Serve one exported Parquet file. Name is strictly pattern-checked."""
+    if not EXPLORE_FILE_RE.match(name):
+        raise HTTPException(404, "unknown dataset file")
+    path = Path(settings.explore_data_dir) / name
+    if not path.is_file():
+        raise HTTPException(404, "file not generated yet — run a refresh first")
+    return FileResponse(path, media_type="application/vnd.apache.parquet.file")
 
 
 @api.get("/seasons")

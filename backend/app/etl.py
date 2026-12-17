@@ -308,6 +308,12 @@ def refresh(force: bool = False) -> dict:
                 db.commit()
 
         run.status = "success"
+        try:
+            from .explore_export import export_explore_data
+
+            export_explore_data(engine, Path(settings.explore_data_dir))
+        except Exception:  # export failure must not fail the ingestion run
+            log.exception("explorer parquet export failed")
         run.rows_loaded = total
         run.seasons = ",".join(seasons)
         run.finished_at = _now()
