@@ -47,9 +47,7 @@ function filterClauses(filters: FilterRow[], columns: Column[]): string[] {
     if (!f.field || f.value.trim() === "") continue;
     const raw = f.value.trim();
     const literal =
-      numericByName.has(f.field) && !Number.isNaN(Number(raw))
-        ? raw
-        : str(raw);
+      numericByName.has(f.field) && !Number.isNaN(Number(raw)) ? raw : str(raw);
     out.push(`${ident(f.field)} ${SQL_OPS[f.op]} ${literal}`);
   }
   return out;
@@ -79,7 +77,10 @@ export function buildSql(opts: {
   clauses.push(`${ident(x)} IS NOT NULL`, `${ident(y)} IS NOT NULL`);
 
   if (chart === "bar" && aggregate) {
-    const expr = agg === "count" ? `COUNT(${ident(y)})` : `${agg.toUpperCase()}(${ident(y)})`;
+    const expr =
+      agg === "count"
+        ? `COUNT(${ident(y)})`
+        : `${agg.toUpperCase()}(${ident(y)})`;
     return (
       `SELECT ${ident(x)} AS x, ${expr} AS y, COUNT(*) AS n\nFROM data` +
       where(clauses) +

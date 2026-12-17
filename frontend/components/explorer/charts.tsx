@@ -72,7 +72,11 @@ function colorGroups(rows: Row[], x: string, y: string, color: string) {
   }
   return top
     .map((name) => ({ name, points: groups.get(name) ?? [] }))
-    .concat(groups.has("other") ? [{ name: "other", points: groups.get("other")! }] : []);
+    .concat(
+      groups.has("other")
+        ? [{ name: "other", points: groups.get("other")! }]
+        : [],
+    );
 }
 
 export function ExplorerScatter({
@@ -104,7 +108,9 @@ export function ExplorerScatter({
             key={g.name}
             name={g.name}
             data={g.points}
-            fill={color ? SERIES_COLORS[i % SERIES_COLORS.length] : "var(--accent)"}
+            fill={
+              color ? SERIES_COLORS[i % SERIES_COLORS.length] : "var(--accent)"
+            }
             fillOpacity={0.8}
           />
         ))}
@@ -127,7 +133,9 @@ function BarTooltip({
   return (
     <div style={TOOLTIP_STYLE} className="rounded-lg px-3 py-2 text-xs shadow">
       <div className="font-medium">{label}</div>
-      <div>{typeof p.y === "number" ? p.y.toLocaleString("en-GB") : String(p.y)}</div>
+      <div>
+        {typeof p.y === "number" ? p.y.toLocaleString("en-GB") : String(p.y)}
+      </div>
       {typeof p.n === "number" && (
         <div className="text-muted">{p.n.toLocaleString("en-GB")} rows</div>
       )}
@@ -159,17 +167,14 @@ export function ExplorerBar({ rows }: { rows: Row[] }) {
   );
 }
 
-export function ExplorerLine({
-  rows,
-  color,
-}: {
-  rows: Row[];
-  color: string;
-}) {
+export function ExplorerLine({ rows, color }: { rows: Row[]; color: string }) {
   if (!color) {
     return (
       <Frame>
-        <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 24, left: 8 }}>
+        <LineChart
+          data={rows}
+          margin={{ top: 8, right: 16, bottom: 24, left: 8 }}
+        >
           <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
           <XAxis dataKey="x" {...AXIS_PROPS} />
           <YAxis width={56} {...AXIS_PROPS} />
@@ -199,7 +204,10 @@ export function ExplorerLine({
   const data = [...xSeen.values()];
   return (
     <Frame>
-      <LineChart data={data} margin={{ top: 8, right: 16, bottom: 24, left: 8 }}>
+      <LineChart
+        data={data}
+        margin={{ top: 8, right: 16, bottom: 24, left: 8 }}
+      >
         <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
         <XAxis dataKey="x" {...AXIS_PROPS} />
         <YAxis width={56} {...AXIS_PROPS} />
@@ -244,7 +252,10 @@ export function ExplorerTable({
           </thead>
           <tbody>
             {shown.map((r, i) => (
-              <tr key={i} className="border-border hover:bg-background border-t transition-colors">
+              <tr
+                key={i}
+                className="border-border hover:bg-background border-t transition-colors"
+              >
                 {cols.map((c) => (
                   <td key={c} className="px-3 py-1.5 whitespace-nowrap">
                     {r[c] === null
@@ -260,7 +271,8 @@ export function ExplorerTable({
         </table>
       </div>
       <p className="text-muted mt-2 text-xs">
-        showing {shown.length} of {(total ?? rows.length).toLocaleString("en-GB")} rows
+        showing {shown.length} of{" "}
+        {(total ?? rows.length).toLocaleString("en-GB")} rows
         {rows.length === 5000 ? " (query capped at 5000)" : ""}
       </p>
     </div>

@@ -64,8 +64,23 @@ interface Manifest {
 }
 
 /** Preferred default axes: first present wins, else first numeric column. */
-const X_PREFS = ["now_cost", "gameweek", "gw", "round", "minutes", "kickoff_time"];
-const Y_PREFS = ["total_points", "points", "xgi", "xG", "goals_scored", "goals", "value"];
+const X_PREFS = [
+  "now_cost",
+  "gameweek",
+  "gw",
+  "round",
+  "minutes",
+  "kickoff_time",
+];
+const Y_PREFS = [
+  "total_points",
+  "points",
+  "xgi",
+  "xG",
+  "goals_scored",
+  "goals",
+  "value",
+];
 const COLOR_PREFS = ["position", "team_name", "status"];
 
 type FilePhase =
@@ -74,7 +89,11 @@ type FilePhase =
   | { kind: "ready"; label: string }
   | { kind: "error"; message: string };
 
-function pickDefault(cols: Column[], prefs: string[], numericOnly: boolean): string {
+function pickDefault(
+  cols: Column[],
+  prefs: string[],
+  numericOnly: boolean,
+): string {
   const pool = numericOnly ? cols.filter((c) => isNumeric(c.type)) : cols;
   for (const p of prefs) {
     const hit = pool.find((c) => c.name === p);
@@ -100,7 +119,13 @@ function toRows(table: { toArray(): Record<string, unknown>[] }): Row[] {
   });
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-muted text-xs font-medium">{label}</span>
@@ -130,7 +155,10 @@ export default function Explorer() {
     { field: "", op: "eq", value: "" },
   ]);
 
-  const [result, setResult] = useState<{ rows: Row[]; total: number | null } | null>(null);
+  const [result, setResult] = useState<{
+    rows: Row[];
+    total: number | null;
+  } | null>(null);
   const [sql, setSql] = useState("");
   const [queryErr, setQueryErr] = useState<string | null>(null);
   const [querying, setQuerying] = useState(false);
@@ -182,8 +210,11 @@ export default function Explorer() {
         const db = (dbRef.current ??= await getDuckDB());
         let buf = bufferCache.current.get(entry.name);
         if (!buf) {
-          const res = await fetch(new URL(entry.url, API_BASE || location.origin));
-          if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${entry.name}`);
+          const res = await fetch(
+            new URL(entry.url, API_BASE || location.origin),
+          );
+          if (!res.ok)
+            throw new Error(`HTTP ${res.status} fetching ${entry.name}`);
           buf = await res.arrayBuffer();
           bufferCache.current.set(entry.name, buf);
         }
@@ -195,7 +226,9 @@ export default function Explorer() {
           `CREATE OR REPLACE VIEW data AS SELECT * FROM parquet_scan('${entry.name}')`,
         );
         const desc = toRows(
-          await conn.query("DESCRIBE data") as unknown as { toArray(): Record<string, unknown>[] },
+          (await conn.query("DESCRIBE data")) as unknown as {
+            toArray(): Record<string, unknown>[];
+          },
         );
         if (seq.current !== mySeq) return;
         const cols: Column[] = desc.map((r) => ({
@@ -206,10 +239,16 @@ export default function Explorer() {
         setX(pickDefault(cols, X_PREFS, false));
         setY(pickDefault(cols, Y_PREFS, true));
         setColor(pickDefault(cols, COLOR_PREFS, false) || "");
-        setFile({ kind: "ready", label: `${entry.dataset} · ${entry.rows.toLocaleString("en-GB")} rows` });
+        setFile({
+          kind: "ready",
+          label: `${entry.dataset} · ${entry.rows.toLocaleString("en-GB")} rows`,
+        });
       } catch (e) {
         if (!cancelled && seq.current === mySeq) {
-          setFile({ kind: "error", message: String(e instanceof Error ? e.message : e) });
+          setFile({
+            kind: "error",
+            message: String(e instanceof Error ? e.message : e),
+          });
         }
       }
     });
@@ -218,7 +257,10 @@ export default function Explorer() {
     };
   }, [entry]);
 
-  const numericCols = useMemo(() => columns.filter((c) => isNumeric(c.type)), [columns]);
+  const numericCols = useMemo(
+    () => columns.filter((c) => isNumeric(c.type)),
+    [columns],
+  );
   // color-by: string columns minus obvious high-cardinality identifiers
   const colorCols = useMemo(
     () =>
@@ -238,7 +280,16 @@ export default function Explorer() {
     const mySeq = ++seq.current;
     setQuerying(true);
     setQueryErr(null);
-    const sqlText = buildSql({ chart, x, y, color, filters, columns, aggregate, agg });
+    const sqlText = buildSql({
+      chart,
+      x,
+      y,
+      color,
+      filters,
+      columns,
+      aggregate,
+      agg,
+    });
     try {
       const conn = connRef.current;
       const table = await conn.query(sqlText);
@@ -270,14 +321,18 @@ export default function Explorer() {
   const setFilter = (i: number, patch: Partial<FilterRow>) =>
     setFilters((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)));
 
-  const seasons = manifest ? [...new Set(manifest.files.map((f) => f.season))].sort() : [];
+  const seasons = manifest
+    ? [...new Set(manifest.files.map((f) => f.season))].sort()
+    : [];
   const showColor = chart === "scatter" || chart === "line";
   const showAgg = chart === "bar";
 
   return (
     <main className="mx-auto max-w-6xl p-4 sm:p-6">
       <header className="mb-6">
-        <h1 className="font-display text-3xl font-bold tracking-tight">Explorer</h1>
+        <h1 className="font-display text-3xl font-bold tracking-tight">
+          Explorer
+        </h1>
         <p className="text-muted text-sm">
           {manifest
             ? `${manifest.files.length} datasets · generated ${new Date(manifest.generated_at).toLocaleDateString("en-GB")}`
@@ -286,7 +341,7 @@ export default function Explorer() {
       </header>
 
       {manifestErr && (
-        <div className="border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400 mb-4 rounded-lg border px-4 py-3 text-sm">
+        <div className="mb-4 rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
           Failed to load the dataset manifest: {manifestErr}
         </div>
       )}
@@ -416,7 +471,9 @@ export default function Explorer() {
           <div className="mb-4 flex flex-wrap items-end gap-3">
             {filters.map((f, i) => (
               <div key={i} className="flex flex-wrap items-end gap-1.5">
-                {i === 0 && <span className="text-muted pb-2 text-xs">Filters</span>}
+                {i === 0 && (
+                  <span className="text-muted pb-2 text-xs">Filters</span>
+                )}
                 <select
                   aria-label={`Filter ${i + 1} field`}
                   className={`${inputClass} w-36 truncate`}
@@ -434,7 +491,9 @@ export default function Explorer() {
                   aria-label={`Filter ${i + 1} operator`}
                   className={`${inputClass} w-16`}
                   value={f.op}
-                  onChange={(e) => setFilter(i, { op: e.target.value as FilterOp })}
+                  onChange={(e) =>
+                    setFilter(i, { op: e.target.value as FilterOp })
+                  }
                 >
                   {OPS.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -454,7 +513,7 @@ export default function Explorer() {
           </div>
 
           {manifest && season && !entry && (
-            <div className="border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400 mb-4 rounded-lg border px-4 py-3 text-sm">
+            <div className="mb-4 rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
               No {dataset} file for season {season}.
             </div>
           )}
@@ -462,27 +521,38 @@ export default function Explorer() {
             <p className="text-muted mb-4 text-sm">{file.label}</p>
           )}
           {file.kind === "error" && (
-            <div className="border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400 mb-4 rounded-lg border px-4 py-3 text-sm">
+            <div className="mb-4 rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
               {file.message}
             </div>
           )}
 
           {queryErr && (
-            <div className="border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400 mb-4 rounded-lg border px-4 py-3 text-sm">
+            <div className="mb-4 rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
               Query failed: {queryErr}
             </div>
           )}
 
           {ready && !queryErr && result && (
-            <div className={querying ? "opacity-60 transition-opacity" : "fade-in"}>
-              {chart === "scatter" && <ExplorerScatter rows={result.rows} color={color} />}
+            <div
+              className={querying ? "opacity-60 transition-opacity" : "fade-in"}
+            >
+              {chart === "scatter" && (
+                <ExplorerScatter rows={result.rows} color={color} />
+              )}
               {chart === "bar" && <ExplorerBar rows={result.rows} />}
-              {chart === "line" && <ExplorerLine rows={result.rows} color={color} />}
-              {chart === "table" && <ExplorerTable rows={result.rows} total={result.total} />}
+              {chart === "line" && (
+                <ExplorerLine rows={result.rows} color={color} />
+              )}
+              {chart === "table" && (
+                <ExplorerTable rows={result.rows} total={result.total} />
+              )}
               {chart !== "table" && (
                 <p className="text-muted mt-2 text-xs">
                   {result.rows.length.toLocaleString("en-GB")} points
-                  {result.rows.length === 5000 ? " (query capped at 5000)" : ""} · {file.label}
+                  {result.rows.length === 5000
+                    ? " (query capped at 5000)"
+                    : ""}{" "}
+                  · {file.label}
                 </p>
               )}
             </div>
