@@ -3,7 +3,8 @@
 import Image from "next/image";
 import { useState } from "react";
 import { H2HDialog } from "./h2h-dialog";
-import { inputClass } from "./select";
+import { useLocalTimeZone } from "./local-time";
+import { Select } from "./select";
 import {
   badgeUrl,
   type FdrFixture,
@@ -25,13 +26,42 @@ const BLANK_SCORE = 5;
 
 type Sort = "easiest" | "hardest" | "team";
 
+type RatingMode = "FPL" | "Elo";
+type RatedFixture = FdrFixture & { rating: number | null };
+
+function difficultyText(mode: RatingMode, rating: number | null) {
+  return rating === null
+    ? `${mode} rating unavailable`
+    : `${mode} difficulty ${rating}`;
+}
+
+function rangeScore(weeks: RatedFixture[][]): number | null {
+  let total = 0;
+  for (const fixtures of weeks) {
+    if (!fixtures.length) {
+      total += BLANK_SCORE;
+      continue;
+    }
+    let sum = 0;
+    for (const fixture of fixtures) {
+      if (fixture.rating === null) return null;
+      sum += fixture.rating;
+    }
+    total += sum / fixtures.length - (fixtures.length - 1);
+  }
+  return total / Math.max(1, weeks.length);
+}
+
 function Cell({
   fixtures,
+  mode,
   onSelect,
 }: {
-  fixtures: FdrFixture[];
-  onSelect: (f: FdrFixture) => void;
+  fixtures: RatedFixture[];
+  mode: RatingMode;
+  onSelect: (f: RatedFixture) => void;
 }) {
+  const timeZone = useLocalTimeZone();
   if (!fixtures.length)
     return (
       <div className="text-muted bg-background flex h-full min-h-9 items-center justify-center rounded text-xs">
@@ -45,9 +75,10 @@ function Cell({
           type="button"
           key={i}
           onClick={() => onSelect(f)}
-          title={`${f.is_home ? "Home" : "Away"} vs ${f.opponent_short} · difficulty ${f.difficulty}${
+          title={`${f.is_home ? "Home" : "Away"} vs ${f.opponent_short} · ${difficultyText(mode, f.rating)}${
             f.kickoff_time
               ? ` · ${new Date(f.kickoff_time).toLocaleString("en-GB", {
+                  timeZone,
                   weekday: "short",
                   day: "numeric",
                   month: "short",
@@ -57,10 +88,13 @@ function Cell({
               : ""
           }. Click for the last 6 meetings and top FPL scorers`}
           className={`focus-visible:ring-accent flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded px-1 text-xs font-semibold whitespace-nowrap transition hover:brightness-110 focus-visible:ring-2 focus-visible:outline-none ${
-            FDR_STYLE[f.difficulty] ?? FDR_STYLE[3]
+            f.rating === null
+              ? "border-border bg-surface text-muted border border-dashed"
+              : FDR_STYLE[f.rating]
           } ${f.finished ? "opacity-50" : ""}`}
         >
           {f.opponent_short} ({f.is_home ? "H" : "A"})
+          {f.rating === null && " · N/A"}
         </button>
       ))}
     </div>
@@ -81,17 +115,13 @@ function Picker({
   return (
     <label className="text-muted inline-flex items-center gap-1.5 text-sm">
       {label}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={inputClass}
-      >
+      <Select value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map(([v, text]) => (
           <option key={v} value={v}>
             {text}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
@@ -100,35 +130,38 @@ export function FdrTable({ data }: { data: FdrResponse }) {
   const lastEvent = data.events.at(-1)?.id ?? 38;
   const [from, setFrom] = useState(data.next_event ?? 1);
   const [span, setSpan] = useState(5);
+  const [mode, setMode] = useState<RatingMode>("FPL");
   const [sort, setSort] = useState<Sort>("easiest");
   const [selected, setSelected] = useState<{
     team: FdrTeam;
-    fixture: FdrFixture;
+    fixture: RatedFixture;
   } | null>(null);
 
   const to = Math.min(lastEvent, from + span - 1);
   const gws = Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-  const byGw = (t: FdrTeam) =>
-    gws.map((gw) => t.fixtures.filter((f) => f.event === gw));
-  // average difficulty per gameweek: a double counts as the mean of its two
-  // matches minus a bonus for the extra game, a blank as BLANK_SCORE
-  const score = (t: FdrTeam) => {
-    const weeks = byGw(t).map((fx) =>
-      fx.length
-        ? fx.reduce((s, f) => s + f.difficulty, 0) / fx.length - (fx.length - 1)
-        : BLANK_SCORE,
-    );
-    return weeks.reduce((s, w) => s + w, 0) / Math.max(1, weeks.length);
-  };
   const rows = data.teams
-    .map((t) => ({ team: t, weeks: byGw(t), score: score(t) }))
-    .sort((a, b) =>
-      sort === "team"
-        ? a.team.name.localeCompare(b.team.name)
-        : (sort === "easiest" ? a.score - b.score : b.score - a.score) ||
-          a.team.name.localeCompare(b.team.name),
-    );
+    .map((team) => {
+      const weeks = gws.map((gw) =>
+        team.fixtures
+          .filter((f) => f.event === gw)
+          .map((f) => ({
+            ...f,
+            rating: mode === "FPL" ? f.difficulty : (f.elo_difficulty ?? null),
+          })),
+      );
+      return { team, weeks, score: rangeScore(weeks) };
+    })
+    .sort((a, b) => {
+      const byName = a.team.name.localeCompare(b.team.name);
+      if (sort === "team") return byName;
+      if (a.score === null || b.score === null) {
+        return Number(a.score === null) - Number(b.score === null) || byName;
+      }
+      return (
+        (sort === "easiest" ? a.score - b.score : b.score - a.score) || byName
+      );
+    });
 
   const gwOptions: [string, string][] = data.events.map((e) => [
     String(e.id),
@@ -138,6 +171,23 @@ export function FdrTable({ data }: { data: FdrResponse }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
+        <div
+          role="group"
+          aria-label="Difficulty rating"
+          className="border-border bg-surface inline-flex rounded-md border p-0.5"
+        >
+          {(["FPL", "Elo"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={mode === option}
+              onClick={() => setMode(option)}
+              className={`focus-visible:outline-accent rounded px-3 py-1.5 text-sm ${mode === option ? "bg-accent text-background font-semibold" : "text-muted hover:text-foreground"}`}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
         <Picker
           label="From"
           value={String(from)}
@@ -162,6 +212,15 @@ export function FdrTable({ data }: { data: FdrResponse }) {
         />
       </div>
 
+      {mode === "Elo" && (
+        <p className="text-muted text-sm">
+          All gameweeks use the clubs’ latest available Elo ratings from this or
+          last season. The home side gets 60 extra points. Gaps of 50 and 150
+          points mark moderate and extreme difficulty.
+          {rows.some((r) => r.score === null) &&
+            " N/A means a club is missing an Elo rating for this period."}
+        </p>
+      )}
       <div className="border-border bg-surface overflow-x-auto rounded-lg border">
         <table className="w-full border-separate border-spacing-1 text-sm tabular-nums">
           <thead>
@@ -207,12 +266,13 @@ export function FdrTable({ data }: { data: FdrResponse }) {
                   <td key={gws[i]} className="h-px p-0 align-top">
                     <Cell
                       fixtures={fx}
+                      mode={mode}
                       onSelect={(fixture) => setSelected({ team, fixture })}
                     />
                   </td>
                 ))}
                 <td className="text-muted px-2 py-1 text-right">
-                  {s.toFixed(1)}
+                  {s?.toFixed(1) ?? "N/A"}
                 </td>
               </tr>
             ))}
@@ -241,6 +301,7 @@ export function FdrTable({ data }: { data: FdrResponse }) {
           key={`${selected.team.id}-${selected.fixture.opponent_id}-${selected.fixture.event}`}
           team={selected.team}
           fixture={selected.fixture}
+          difficulty={difficultyText(mode, selected.fixture.rating)}
           onClose={() => setSelected(null)}
         />
       )}

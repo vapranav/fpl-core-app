@@ -1,26 +1,81 @@
 import Image from "next/image";
 import Link from "next/link";
+import { LocalTime } from "@/components/local-time";
 import { PlayerPhoto } from "@/components/player-photo";
 import { Select } from "@/components/select";
 import {
   badgeUrl,
   getDifferentials,
   POSITIONS,
+  type Differential,
   type NextFixture,
 } from "@/lib/api";
 
 const OWNERSHIP_OPTIONS = ["5", "10", "15", "20"];
+const POSITION_SHORT: Record<string, string> = {
+  Goalkeeper: "GKP",
+  Defender: "DEF",
+  Midfielder: "MID",
+  Forward: "FWD",
+};
 
 function fmt(v: number | null | undefined, digits = 1): string {
   return v === null || v === undefined ? "–" : v.toFixed(digits);
 }
 
+const STATUS: Record<string, string> = {
+  i: "Injured",
+  d: "Doubtful",
+  s: "Suspended",
+  n: "Unavailable",
+};
+
+function Availability({ player }: { player: Differential }) {
+  const { status, news, suspension_risk } = player;
+  const label = status && STATUS[status];
+  if (!label && !suspension_risk) return null;
+
+  const suspendedUntil = status === "s" && news?.startsWith("Suspended until");
+  return (
+    <div className="mt-1 flex max-w-56 flex-col items-start gap-1 text-xs">
+      {label && (
+        <>
+          <span
+            className={`rounded px-1.5 py-0.5 font-medium ${
+              status === "d"
+                ? "bg-orange-500/15 text-orange-800 dark:text-orange-300"
+                : "bg-red-500/10 text-red-700 dark:text-red-300"
+            }`}
+          >
+            {suspendedUntil ? news : label}
+          </span>
+          {news && !suspendedUntil && (
+            <span className="text-muted">{news}</span>
+          )}
+        </>
+      )}
+      {suspension_risk && (
+        <span className="inline-flex items-center gap-1.5 rounded bg-yellow-400/15 px-1.5 py-0.5 font-medium text-yellow-900 dark:text-yellow-300">
+          <span
+            aria-hidden="true"
+            className="h-3 w-2 shrink-0 rounded-[1px] bg-yellow-400 ring-1 ring-yellow-600/50"
+          />
+          1 yellow from suspension
+        </span>
+      )}
+    </div>
+  );
+}
+
 function FixturePill({ f, avgElo }: { f: NextFixture; avgElo: number }) {
   // greener the softer the opponent (below league average Elo)
   const soft = f.opp_elo !== null && f.opp_elo < avgElo;
-  const cls = soft
-    ? "border-green-600/40 bg-green-600/10 text-green-700 dark:text-green-400"
-    : "border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400";
+  const cls =
+    f.opp_elo === null
+      ? "border-border text-muted"
+      : soft
+        ? "border-green-600/40 bg-green-600/10 text-green-700 dark:text-green-400"
+        : "border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400";
   return (
     <span
       className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${cls}`}
@@ -62,6 +117,23 @@ export default async function DifferentialsPage({
           Season {data.season} · owned by ≤{data.max_ownership}% · league avg
           Elo {data.league_avg_elo}
         </p>
+        {data.fetched_at ? (
+          <p className="text-muted mt-1 text-xs">
+            FPL stats checked{" "}
+            <LocalTime iso={data.fetched_at} variant="short" />
+          </p>
+        ) : (
+          <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+            Live FPL data unavailable. Showing{" "}
+            {data.snapshot_gw ? `GW${data.snapshot_gw}` : "saved"} stats and
+            availability. Yellow card warnings unavailable.
+          </p>
+        )}
+        {data.fixtures_available === false && (
+          <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+            Fixtures unavailable. Scores exclude fixture ease.
+          </p>
+        )}
       </header>
 
       <form method="GET" className="mb-4 flex flex-wrap items-center gap-2">
@@ -89,18 +161,18 @@ export default async function DifferentialsPage({
       </form>
 
       <div className="border-border bg-surface overflow-x-auto rounded-lg border">
-        <table className="w-full text-sm tabular-nums">
-          <thead className="bg-background text-left">
-            <tr>
+        <table className="w-full text-sm tabular-nums max-sm:block">
+          <thead className="bg-background text-left max-sm:block">
+            <tr className="max-sm:grid max-sm:grid-cols-[1fr_4rem_4rem]">
               {[
                 ["Player", ""],
-                ["Own%", ""],
-                ["Form", "hidden md:table-cell"],
-                ["PPG", "hidden md:table-cell"],
-                ["xGI/90", "hidden lg:table-cell"],
-                ["Ease", "hidden lg:table-cell"],
-                ["Next 3 fixtures", ""],
-                ["Score", ""],
+                ["Own%", "text-right"],
+                ["Form", "hidden text-right md:table-cell"],
+                ["PPG", "hidden text-right md:table-cell"],
+                ["xGI/90", "hidden text-right lg:table-cell"],
+                ["Ease", "hidden text-right lg:table-cell"],
+                ["Next 3 fixtures", "max-sm:hidden"],
+                ["Score", "text-right"],
               ].map(([h, cls]) => (
                 <th key={h} className={`px-3 py-2 font-medium ${cls}`}>
                   {h}
@@ -108,11 +180,11 @@ export default async function DifferentialsPage({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-sm:block">
             {data.differentials.map((d) => (
               <tr
                 key={d.player_id}
-                className="border-border hover:bg-background border-t transition-colors"
+                className="border-border hover:bg-background border-t transition-colors max-sm:grid max-sm:grid-cols-[1fr_4rem_4rem] max-sm:items-center"
               >
                 <td className="px-3 py-1.5">
                   <div className="flex items-center gap-2">
@@ -131,8 +203,10 @@ export default async function DifferentialsPage({
                           width={14}
                           height={14}
                         />
-                        {d.team_name} · {d.position.slice(0, 3).toUpperCase()}
+                        {d.team_name} ·{" "}
+                        {POSITION_SHORT[d.position] ?? d.position}
                       </div>
+                      <Availability player={d} />
                     </div>
                   </div>
                 </td>
@@ -158,7 +232,7 @@ export default async function DifferentialsPage({
                   {d.fixture_ease > 0 ? "+" : ""}
                   {fmt(d.fixture_ease, 2)}
                 </td>
-                <td className="px-3 py-1.5">
+                <td className="px-3 py-1.5 max-sm:col-span-3 max-sm:row-start-2 max-sm:pt-0">
                   <div className="flex flex-wrap gap-1">
                     {d.next_fixtures.map((f, i) => (
                       <FixturePill key={i} f={f} avgElo={data.league_avg_elo} />

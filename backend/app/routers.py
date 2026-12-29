@@ -2,11 +2,13 @@
 
 import logging
 import time
+from datetime import date
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import asc, case, desc, func, select
+from sqlalchemy import asc, case, desc, exists, func, select
 from sqlalchemy.orm import Session
 
 from . import h2h, h2h_points
@@ -14,6 +16,13 @@ from .awards import Member, build_awards, build_facts, with_changes
 from .compare import build_player
 from .config import settings
 from .db import get_db
+from .differentials import (
+    live_fixtures,
+    live_players,
+    rank_players,
+    snapshot_fixtures,
+    snapshot_players,
+)
 from .etl import refresh
 from .expected_snapshot import review_gameweek, season_of, snapshot_events
 from .fdr import build_fdr, player_fixtures
@@ -542,111 +551,47 @@ def differentials(
     where ease = (league mean Elo - mean Elo of next 3 opponents) / 100.
     Players need >= 270 minutes played (per-90 stats are noise below that).
     """
+    # A requested archive must never pick up this season's player ids or flags.
+    start = h2h.current_season_start()
+    if season is None or season == f"{start}-{start + 1}":
+        try:
+            fetched_at, boot = get_bootstrap()
+            current = season_of(boot["events"])
+            if current and (season is None or season == current) and boot["elements"]:
+                candidates = live_players(boot)
+                try:
+                    schedule = get_fixtures()
+                    runs = live_fixtures(boot, schedule)
+                except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+                    logging.getLogger("fpl.differentials").warning("Fixtures unavailable: %s", e)
+                    schedule, runs = [], {}
+                return {
+                    "season": current,
+                    "fetched_at": fetched_at,
+                    "snapshot_gw": None,
+                    "fixtures_available": bool(schedule),
+                    **rank_players(
+                        candidates, runs, _current_elos(db, current), max_ownership, position, limit
+                    ),
+                }
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+            logging.getLogger("fpl.differentials").warning("Live stats unavailable: %s", e)
+
     season = _season(db, season)
     gw = _latest_gw(db, season)
-
-    # teams.elo and future-fixture elos are often NULL: derive current Elo
-    # per team from their most recent finished match instead
-    elo_by_team: dict[int, float] = {}
-    recent = db.scalars(
-        select(Match)
-        .where(Match.season == season, Match.finished == True)  # noqa: E712
-        .order_by(Match.kickoff_time.desc())
-    ).all()
-    for m in recent:
-        if m.home_team is not None and m.home_team_elo is not None:
-            elo_by_team.setdefault(int(m.home_team), m.home_team_elo)
-        if m.away_team is not None and m.away_team_elo is not None:
-            elo_by_team.setdefault(int(m.away_team), m.away_team_elo)
-    avg_elo = sum(elo_by_team.values()) / len(elo_by_team) if elo_by_team else 1800.0
-
-    fixtures = db.scalars(
-        select(Fixture)
-        .where(
-            Fixture.season == season,
-            Fixture.finished == False,  # noqa: E712
-            Fixture.match_id.like("%prem%"),
-        )
-        .order_by(Fixture.kickoff_time)
-    ).all()
-    team_names = dict(db.execute(select(Team.code, Team.name).where(Team.season == season)).all())
-    by_team: dict[int, list[Fixture]] = {}
-    for f in fixtures:
-        for code in (f.home_team, f.away_team):
-            if code is not None:
-                by_team.setdefault(int(code), []).append(f)
-
-    q = (
-        select(Player, PlayerStats)
-        .join(
-            PlayerStats,
-            (PlayerStats.season == Player.season)
-            & (PlayerStats.id == Player.player_id)
-            & (PlayerStats.gw == gw),
-        )
-        .where(
-            Player.season == season,
-            PlayerStats.selected_by_percent <= max_ownership,
-            # ~3 full matches: below this, per-90 stats are noise
-            func.coalesce(PlayerStats.minutes, 0) >= 270,
-        )
-    )
-    if position:
-        q = q.where(Player.position == position)
-
-    rows = []
-    for p, st in db.execute(q).all():
-        nxt = []
-        for f in by_team.get(p.team_code, [])[:3]:
-            home = int(f.home_team) == p.team_code if f.home_team is not None else False
-            opp_code = f.away_team if home else f.home_team
-            # prefer the fixture's own Elo; fall back to the latest-match value
-            opp_elo = (f.away_team_elo if home else f.home_team_elo) or (
-                elo_by_team.get(int(opp_code)) if opp_code is not None else None
-            )
-            nxt.append(
-                {
-                    "gw": f.gameweek,
-                    "home": home,
-                    "opp_code": int(opp_code) if opp_code is not None else None,
-                    "opp_name": team_names.get(int(opp_code)) if opp_code is not None else None,
-                    "opp_elo": opp_elo,
-                }
-            )
-        opp_elos = [n["opp_elo"] for n in nxt if n["opp_elo"] is not None]
-        ease = (avg_elo - sum(opp_elos) / len(opp_elos)) / 100 if opp_elos else 0.0
-        minutes = st.minutes or 0
-        xgi90 = (
-            ((st.expected_goals or 0) + (st.expected_assists or 0)) / minutes * 90
-            if minutes
-            else 0.0
-        )
-        score = (st.form or 0) + 2 * xgi90 + (st.points_per_game or 0) + ease
-        rows.append(
-            {
-                "player_id": p.player_id,
-                "web_name": p.web_name,
-                "team_code": p.team_code,
-                "team_name": team_names.get(p.team_code),
-                "position": p.position,
-                "photo_url": player_photo_url(p.player_code),
-                "ownership": st.selected_by_percent,
-                "form": st.form,
-                "points_per_game": st.points_per_game,
-                "xgi_per_90": round(xgi90, 2),
-                "fixture_ease": round(ease, 2),
-                "score": round(score, 2),
-                "next_fixtures": nxt,
-            }
-        )
-
-    rows.sort(key=lambda r: r["score"], reverse=True)
     return {
         "season": season,
-        "max_ownership": max_ownership,
-        "league_avg_elo": round(avg_elo, 1),
-        "total": len(rows),
-        "differentials": rows[:limit],
+        "fetched_at": None,
+        "snapshot_gw": gw,
+        "fixtures_available": True,
+        **rank_players(
+            snapshot_players(db, season, gw),
+            snapshot_fixtures(db, season, _upcoming_pl_by_team(db, season)),
+            _current_elos(db, season),
+            max_ownership,
+            position,
+            limit,
+        ),
     }
 
 
@@ -1690,10 +1635,16 @@ def transfer_suggestions(entry_id: int, x_fpl_token: str | None = Header(None)):
 
 
 @api.get("/fdr")
-def fixture_difficulty():
-    """FPL's fixture difficulty rating for every team's fixtures this season."""
+def fixture_difficulty(db: Session = Depends(get_db)):
+    """Official and Elo-based difficulty for every fixture this season."""
     _, boot = _upstream(get_bootstrap)
-    return build_fdr(boot, _upstream(get_fixtures))
+    fixtures = _upstream(get_fixtures)
+    season = season_of(boot["events"])
+    elos = {}
+    if season:
+        start = int(season[:4])
+        elos = _current_elos(db, season, f"{start - 1}-{start}")
+    return build_fdr(boot, fixtures, elos)
 
 
 @api.get("/h2h")
@@ -1743,6 +1694,68 @@ def head_to_head(
         "summary": {"played": len(matches), **summary},
         "source": "football-data.co.uk",
     }
+
+
+def _match_insights(db: Session, season: str, facts: dict, home: int, away: int) -> dict | None:
+    """Join only the same finished league match, never a cup tie or reverse fixture."""
+    m = db.scalar(
+        select(Match).where(
+            Match.season == season,
+            Match.finished,
+            Match.gameweek.is_not(None),
+            Match.home_team == home,
+            Match.away_team == away,
+            func.date(Match.kickoff_time) == facts["date"],
+            Match.home_score == facts["home_score"],
+            Match.away_score == facts["away_score"],
+        )
+    )
+    if m is None:
+        return None
+    has_timeline = any(
+        db.scalar(select(exists().where(model.season == season, model.match_id == m.match_id)))
+        for model in (Shot, Momentum, XgByMinute)
+    )
+    return {
+        "season": season,
+        "gameweek": m.gameweek,
+        "timeline_id": m.match_id if has_timeline else None,
+        "home_possession": m.home_possession,
+        "away_possession": m.away_possession,
+        "home_xg": m.home_expected_goals_xg,
+        "away_xg": m.away_expected_goals_xg,
+        "home_big_chances": m.home_big_chances,
+        "away_big_chances": m.away_big_chances,
+    }
+
+
+@api.get("/h2h/match")
+def historical_match_facts(
+    season: int,
+    division: Literal["E0", "E1"],
+    date: date,
+    home: str,
+    away: str,
+    db: Session = Depends(get_db),
+):
+    """Look up one historical league fixture independently of the latest six meetings."""
+    try:
+        match = h2h.match_facts(season, division, date, home, away)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "match facts source unavailable") from e
+    if match is None:
+        raise HTTPException(404, "match not found")
+    # Badge codes are stable across seasons, even for clubs since relegated.
+    codes = {
+        h2h.fd_name(name): code
+        for name, code in db.execute(select(Team.name, Team.code).distinct())
+        if name
+    }
+    home_code, away_code = codes.get(home), codes.get(away)
+    insights = None
+    if division == "E0" and home_code is not None and away_code is not None:
+        insights = _match_insights(db, f"{season}-{season + 1}", match, home_code, away_code)
+    return {**match, "home_code": home_code, "away_code": away_code, "insights": insights}
 
 
 @api.get("/h2h/players")
@@ -1849,15 +1862,15 @@ def compare_players(
 # ---------------------------------------------------------------------------
 
 
-def _current_elos(db: Session, season: str) -> dict[int, float]:
+def _current_elos(db: Session, *seasons: str) -> dict[int, float]:
     """Elo per team from their most recent finished match (teams.elo and
     future-fixture elos are NULL this season)."""
     elos: dict[int, float] = {}
-    for m in db.scalars(
-        select(Match)
-        .where(Match.season == season, Match.finished)
+    for m in db.execute(
+        select(Match.home_team, Match.home_team_elo, Match.away_team, Match.away_team_elo)
+        .where(Match.season.in_(seasons), Match.finished)
         .order_by(Match.kickoff_time.desc())
-    ).all():
+    ):
         if m.home_team is not None and m.home_team_elo is not None:
             elos.setdefault(int(m.home_team), m.home_team_elo)
         if m.away_team is not None and m.away_team_elo is not None:

@@ -5,7 +5,7 @@ import { getFdr, type FdrResponse } from "@/lib/api";
 export const metadata: Metadata = {
   title: "Fixture difficulty · FPL Core",
   description:
-    "FPL's fixture difficulty rating (FDR) for every team, gameweek by gameweek",
+    "Official FPL and Elo-based fixture difficulty ratings for every team, gameweek by gameweek",
 };
 
 export default async function FdrPage() {
@@ -24,7 +24,7 @@ export default async function FdrPage() {
             Fixture difficulty
           </h1>
           <p className="text-muted text-sm">
-            FPL&apos;s own difficulty rating for every fixture, 1 (easiest) to 5
+            Compare official FPL and Elo ratings from 1 (easiest) to 5
             (hardest).
           </p>
         </div>
@@ -34,7 +34,7 @@ export default async function FdrPage() {
           rel="noopener noreferrer"
           className="text-muted text-xs underline"
         >
-          Same data as FPL&apos;s FDR page
+          Official FPL ratings
         </a>
       </header>
       {data ? (

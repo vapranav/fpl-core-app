@@ -6,30 +6,31 @@ const controlClass =
 export const inputClass = controlClass;
 
 export function Select({
-  name,
-  defaultValue,
   children,
+  onChange,
   autoSubmit = false,
-}: {
-  name: string;
-  defaultValue: string;
-  children: React.ReactNode;
+  ...props
+}: Pick<
+  React.ComponentProps<"select">,
+  "name" | "value" | "defaultValue" | "children" | "onChange"
+> & {
   /** Submit the enclosing form as soon as the value changes. */
   autoSubmit?: boolean;
 }) {
   return (
     <span className="relative inline-block">
       <select
-        name={name}
-        defaultValue={defaultValue}
-        onChange={
-          autoSubmit ? (e) => e.currentTarget.form?.requestSubmit() : undefined
-        }
+        {...props}
+        onChange={(event) => {
+          onChange?.(event);
+          if (autoSubmit) event.currentTarget.form?.requestSubmit();
+        }}
         className={`${controlClass} appearance-none pr-9`}
       >
         {children}
       </select>
       <svg
+        aria-hidden="true"
         className="text-muted pointer-events-none absolute top-1/2 right-3 -translate-y-1/2"
         width="12"
         height="12"

@@ -1,7 +1,9 @@
 """API tests against a database seeded from the fixture repo."""
 
+from datetime import UTC, datetime
 from unittest import mock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -208,6 +210,121 @@ def test_gameweeks(client):
     assert len(data["gameweeks"]) == 2
     current = [g for g in data["gameweeks"] if g["is_current"]]
     assert current[0]["id"] == 2
+
+
+@pytest.fixture
+def live_differentials():
+    player = {
+        "id": 1,
+        "code": 1001,
+        "web_name": "Striker",
+        "team": 1,
+        "element_type": 4,
+        "selected_by_percent": "5.0",
+        "minutes": 270,
+        "form": "7.0",
+        "points_per_game": "4.5",
+        "expected_goals": "1.20",
+        "expected_assists": "0.30",
+        "expected_goal_involvements_per_90": 0.49,
+        "status": "d",
+        "news": "Thigh injury - 75% chance of playing",
+        "scout_risks": [{"property": "loan_ineligible"}, {"property": "suspension_risk"}],
+    }
+    boot = {
+        "events": [{"deadline_time": "2099-08-01T10:00:00Z"}],
+        "teams": [{"id": 1, "code": 10, "name": "Alpha"}, {"id": 2, "code": 20, "name": "Beta"}],
+        "element_types": [
+            {"id": 4, "singular_name": "Forward"},
+            {"id": 3, "singular_name": "Midfielder"},
+        ],
+        "elements": [
+            player,
+            {**player, "id": 4, "selected_by_percent": "10.1"},
+            {**player, "id": 5, "minutes": 269},
+            {**player, "id": 6, "status": "u"},
+            {
+                **player,
+                "id": 7,
+                "web_name": "New",
+                "element_type": 3,
+                "form": "9.0",
+                "status": "s",
+                "news": "Suspended until 29 Dec",
+                "scout_risks": [],
+            },
+            {
+                **player,
+                "id": 8,
+                "web_name": "Hurt",
+                "form": "3.0",
+                "status": "i",
+                "news": "Knee injury",
+                "yellow_cards": 4,
+                "scout_risks": [{"property": "loan_ineligible"}],
+            },
+        ],
+    }
+    fixture = {"event": 23, "team_h": 2, "team_a": 1, "kickoff_time": "2099-12-12T15:00:00Z"}
+    fixtures = [
+        {**fixture, "event": 24, "kickoff_time": "2099-12-15T15:00:00Z"},
+        {**fixture, "event": 22, "started": True},
+        {**fixture, "event": 21, "finished": True},
+        {**fixture, "event": 20, "kickoff_time": "2001-08-04T15:00:00Z"},
+        {**fixture, "event": None},
+        {**fixture, "kickoff_time": None},
+        fixture,
+    ]
+    at = datetime(2099, 12, 11, tzinfo=UTC)
+    with (
+        mock.patch("app.routers.get_bootstrap", return_value=(at, boot)),
+        mock.patch("app.routers.get_fixtures", return_value=fixtures) as schedule,
+    ):
+        yield schedule
+
+
+def test_differentials_live_stats_and_availability(client, live_differentials):
+    data = client.get("/api/differentials").json()
+    assert data["season"] == "2099-2100"
+    assert data["fetched_at"].startswith("2099-12-11")
+    assert data["snapshot_gw"] is None
+    assert data["fixtures_available"]
+    # A new player and a player previously above the ceiling qualify on live stats.
+    assert [p["player_id"] for p in data["differentials"]] == [7, 1, 8]
+    suspended, doubtful, injured = data["differentials"]
+    assert suspended["status"] == "s" and suspended["news"] == "Suspended until 29 Dec"
+    assert doubtful["status"] == "d" and "75%" in doubtful["news"]
+    assert doubtful["suspension_risk"] is True
+    assert injured["status"] == "i" and injured["news"] == "Knee injury"
+    # Four yellows alone aren't enough after a club's disciplinary cutoff.
+    assert injured["suspension_risk"] is False
+    assert doubtful["ownership"] == 5.0
+    assert doubtful["form"] == 7.0 and doubtful["points_per_game"] == 4.5
+    assert doubtful["xgi_per_90"] == 0.49 and doubtful["score"] == 12.48
+    assert [f["gw"] for f in doubtful["next_fixtures"]] == [23, 24]
+    assert doubtful["next_fixtures"][0]["opp_code"] == 20
+    assert not doubtful["next_fixtures"][0]["home"]
+    filtered = client.get("/api/differentials?position=Forward&max_ownership=5&limit=1").json()
+    assert filtered["total"] == 2
+    assert [p["player_id"] for p in filtered["differentials"]] == [1]
+
+
+def test_differentials_retains_live_stats_without_schedule(client, live_differentials):
+    live_differentials.side_effect = httpx.ReadTimeout("offline")
+    data = client.get("/api/differentials").json()
+    assert not data["fixtures_available"]
+    assert data["differentials"][0]["status"] == "s"
+    assert data["differentials"][0]["next_fixtures"] == []
+    assert data["differentials"][0]["fixture_ease"] == 0
+
+
+def test_differentials_identifies_snapshot_on_outage(client):
+    with mock.patch("app.routers.get_bootstrap", side_effect=httpx.ReadTimeout("offline")):
+        data = client.get("/api/differentials").json()
+    assert data["fetched_at"] is None
+    assert data["snapshot_gw"] == 2
+    assert data["differentials"][0]["web_name"] == "Ace"
+    assert data["differentials"][0]["suspension_risk"] is None
 
 
 def test_differentials_filters_by_ownership(client):

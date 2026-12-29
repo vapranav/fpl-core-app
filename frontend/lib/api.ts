@@ -325,9 +325,15 @@ export interface Differential {
   fixture_ease: number;
   score: number;
   next_fixtures: NextFixture[];
+  status: string | null;
+  news: string;
+  suspension_risk: boolean | null;
 }
 
 export interface DifferentialsResponse {
+  fetched_at: string | null;
+  snapshot_gw: number | null;
+  fixtures_available: boolean;
   season: string;
   max_ownership: number;
   league_avg_elo: number;
@@ -342,7 +348,7 @@ export function getDifferentials(q: {
 }): Promise<DifferentialsResponse> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) if (v) qs.set(k, v);
-  return get(`/api/differentials?${qs.toString()}`);
+  return getLive(`/api/differentials?${qs.toString()}`);
 }
 
 // ---- rotation risk -----------------------------------------------------------
@@ -986,6 +992,7 @@ export interface FdrFixture {
   opponent_code: number;
   is_home: boolean;
   difficulty: number; // 1 easiest – 5 hardest
+  elo_difficulty: number | null;
   kickoff_time: string | null;
   finished: boolean;
 }
@@ -1022,7 +1029,8 @@ export interface H2HSide {
   short_name: string;
 }
 
-export interface H2HMatch {
+export interface MatchFacts {
+  division: "E0" | "E1";
   date: string; // ISO date
   season: string; // "2025-26"
   competition: string;
@@ -1036,9 +1044,40 @@ export interface H2HMatch {
   away_shots: number | null;
   home_shots_on_target: number | null;
   away_shots_on_target: number | null;
+  home_corners: number | null;
+  away_corners: number | null;
+  home_fouls: number | null;
+  away_fouls: number | null;
+  home_yellow: number | null;
+  away_yellow: number | null;
   home_red: number | null;
   away_red: number | null;
   referee: string | null;
+}
+
+export interface HistoricalMatch extends MatchFacts {
+  home_code: number | null;
+  away_code: number | null;
+  insights: {
+    season: string;
+    gameweek: number;
+    timeline_id: string | null;
+    home_possession: number | null;
+    away_possession: number | null;
+    home_xg: number | null;
+    away_xg: number | null;
+    home_big_chances: number | null;
+    away_big_chances: number | null;
+  } | null;
+}
+
+export function getMatchFacts(
+  query: URLSearchParams,
+): Promise<HistoricalMatch> {
+  return getLive(`/api/h2h/match?${query}`);
+}
+
+export interface H2HMatch extends MatchFacts {
   team_is_home: boolean; // from the clicked team's side
   result: "W" | "D" | "L";
 }

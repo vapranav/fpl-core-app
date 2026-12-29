@@ -2,9 +2,16 @@
 
 import { useSyncExternalStore } from "react";
 
-// hydration-safe mounted flag: server snapshot false, flips to true on
-// hydration and schedules a re-render (same pattern as the theme toggle)
 const subscribe = () => () => {};
+
+// Use UTC for the server render and hydration, then the browser's time zone.
+export function useLocalTimeZone() {
+  return useSyncExternalStore(
+    subscribe,
+    () => undefined,
+    () => "UTC",
+  );
+}
 
 /**
  * Renders a timestamp in the USER's timezone.
@@ -21,11 +28,7 @@ export function LocalTime({
   variant?: "datetime" | "short" | "date";
   className?: string;
 }) {
-  const mounted = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
+  const timeZone = useLocalTimeZone();
   if (!iso) return <span className={className}>–</span>;
   const src = iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`;
   const d = new Date(src);
@@ -43,9 +46,7 @@ export function LocalTime({
           };
   return (
     <span className={className}>
-      {mounted
-        ? d.toLocaleString("en-GB", opts)
-        : d.toLocaleString("en-GB", { ...opts, timeZone: "UTC" })}
+      {d.toLocaleString("en-GB", { ...opts, timeZone })}
     </span>
   );
 }

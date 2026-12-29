@@ -109,6 +109,7 @@ def parse_csv(text: str, start: int, div: str) -> list[dict[str, Any]]:
                 "date": d.isoformat(),
                 "season": season_label(start),
                 "competition": competition(div, start),
+                "division": div,
                 "home": r["HomeTeam"].strip(),
                 "away": (r.get("AwayTeam") or "").strip(),
                 "home_score": hg,
@@ -119,6 +120,12 @@ def parse_csv(text: str, start: int, div: str) -> list[dict[str, Any]]:
                 "away_shots": _num(r.get("AS")),
                 "home_shots_on_target": _num(r.get("HST")),
                 "away_shots_on_target": _num(r.get("AST")),
+                "home_corners": _num(r.get("HC")),
+                "away_corners": _num(r.get("AC")),
+                "home_fouls": _num(r.get("HF")),
+                "away_fouls": _num(r.get("AF")),
+                "home_yellow": _num(r.get("HY")),
+                "away_yellow": _num(r.get("AY")),
                 "home_red": _num(r.get("HR")),
                 "away_red": _num(r.get("AR")),
                 "referee": (r.get("Referee") or "").strip() or None,
@@ -149,6 +156,16 @@ def _season_rows(start: int, div: str, current: int) -> list[dict[str, Any]]:
     with _lock:
         _cache[key] = (now, rows)
     return rows
+
+
+def match_facts(start: int, division: str, played: date, home: str, away: str) -> dict | None:
+    current = current_season_start()
+    if not FIRST_SEASON <= start <= current:
+        return None
+    for match in _season_rows(start, division, current):
+        if (match["date"], match["home"], match["away"]) == (played.isoformat(), home, away):
+            return match
+    return None
 
 
 def meetings(team: str, opponent: str, limit: int = 6) -> list[dict[str, Any]]:

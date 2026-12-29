@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { LocalTime } from "@/components/local-time";
 import { PlayerPhoto } from "@/components/player-photo";
 import {
   badgeUrl,
@@ -25,7 +26,8 @@ type Load<T> =
   { status: "loading" } | { status: "error" } | { status: "ok"; data: T };
 
 function fmtDate(iso: string): string {
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    timeZone: "UTC",
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -40,10 +42,12 @@ function pair(a: number | null, b: number | null): string | null {
 export function H2HDialog({
   team,
   fixture,
+  difficulty,
   onClose,
 }: {
   team: FdrTeam;
   fixture: FdrFixture;
+  difficulty: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -68,16 +72,6 @@ export function H2HDialog({
       cancelled = true;
     };
   }, [team.id, fixture.opponent_id]);
-
-  const kickoff = fixture.kickoff_time
-    ? new Date(fixture.kickoff_time).toLocaleString("en-GB", {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : null;
 
   return (
     <dialog
@@ -107,9 +101,14 @@ export function H2HDialog({
               {fixture.opponent_short}
             </h2>
             <p className="text-muted mt-0.5 text-xs">
-              GW{fixture.event} · {fixture.is_home ? "Home" : "Away"} ·
-              difficulty {fixture.difficulty}
-              {kickoff ? ` · ${kickoff}` : ""}
+              GW{fixture.event} · {fixture.is_home ? "Home" : "Away"} ·{" "}
+              {difficulty}
+              {fixture.kickoff_time && (
+                <>
+                  {" · "}
+                  <LocalTime iso={fixture.kickoff_time} />
+                </>
+              )}
             </p>
           </div>
           <button
@@ -135,7 +134,9 @@ export function H2HDialog({
                 Could not load past meetings — try again shortly.
               </p>
             )}
-            {state.status === "ok" && <Body data={state.data} />}
+            {state.status === "ok" && (
+              <Body data={state.data} onNavigate={onClose} />
+            )}
           </section>
 
           <section className="border-border min-w-0 border-t pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
@@ -162,7 +163,13 @@ export function H2HDialog({
   );
 }
 
-function Body({ data }: { data: HeadToHead }) {
+function Body({
+  data,
+  onNavigate,
+}: {
+  data: HeadToHead;
+  onNavigate: () => void;
+}) {
   const { summary: s, matches, team } = data;
   if (!matches.length)
     return (
@@ -199,7 +206,7 @@ function Body({ data }: { data: HeadToHead }) {
       </div>
       <ul className="divide-border divide-y">
         {matches.map((m) => (
-          <MatchRow key={`${m.date}-${m.home}`} m={m} />
+          <MatchRow key={`${m.date}-${m.home}`} m={m} onNavigate={onNavigate} />
         ))}
       </ul>
       <p className="text-muted mt-3 text-[11px]">
@@ -217,7 +224,7 @@ function Body({ data }: { data: HeadToHead }) {
   );
 }
 
-function MatchRow({ m }: { m: H2HMatch }) {
+function MatchRow({ m, onNavigate }: { m: H2HMatch; onNavigate: () => void }) {
   const ht = pair(m.home_ht, m.away_ht);
   const shots = pair(m.home_shots, m.away_shots);
   const onTarget = pair(m.home_shots_on_target, m.away_shots_on_target);
@@ -230,33 +237,52 @@ function MatchRow({ m }: { m: H2HMatch }) {
   ].filter(Boolean);
 
   return (
-    <li className="py-2">
-      <div className="flex items-center gap-2 text-sm">
-        <span
-          className={`inline-flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-bold ${RESULT_STYLE[m.result]}`}
-          title={{ W: "Win", D: "Draw", L: "Loss" }[m.result]}
-        >
-          {m.result}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-right">
-          <span className={m.team_is_home ? "font-semibold" : ""}>
-            {m.home}
+    <li>
+      <Link
+        onNavigate={onNavigate}
+        href={{
+          pathname: "/matches/facts",
+          query: {
+            season: m.season.slice(0, 4),
+            division: m.division,
+            date: m.date,
+            home: m.home,
+            away: m.away,
+          },
+        }}
+        aria-label={`Match facts for ${m.home} ${m.home_score}–${m.away_score} ${m.away}, ${fmtDate(m.date)}`}
+        className="hover:bg-background focus-visible:outline-accent block rounded py-2 focus-visible:outline-2"
+      >
+        <div className="flex items-center gap-2 text-sm">
+          <span
+            className={`inline-flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-bold ${RESULT_STYLE[m.result]}`}
+            title={{ W: "Win", D: "Draw", L: "Loss" }[m.result]}
+          >
+            {m.result}
           </span>
-        </span>
-        <span className="bg-background shrink-0 rounded px-2 py-0.5 font-semibold tabular-nums">
-          {m.home_score}–{m.away_score}
-        </span>
-        <span className="min-w-0 flex-1 truncate">
-          <span className={m.team_is_home ? "" : "font-semibold"}>
-            {m.away}
+          <span className="min-w-0 flex-1 truncate text-right">
+            <span className={m.team_is_home ? "font-semibold" : ""}>
+              {m.home}
+            </span>
           </span>
-        </span>
-      </div>
-      <div className="text-muted mt-0.5 pl-7 text-[11px]">
-        {fmtDate(m.date)} · {m.competition}
-        {m.competition !== "Premier League" ? "" : ` ${m.season}`}
-        {details.length ? ` · ${details.join(" · ")}` : ""}
-      </div>
+          <span className="bg-background shrink-0 rounded px-2 py-0.5 font-semibold tabular-nums">
+            {m.home_score}–{m.away_score}
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            <span className={m.team_is_home ? "" : "font-semibold"}>
+              {m.away}
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-muted">
+            ›
+          </span>
+        </div>
+        <div className="text-muted mt-0.5 pl-7 text-[11px]">
+          {fmtDate(m.date)} · {m.competition}
+          {m.competition !== "Premier League" ? "" : ` ${m.season}`}
+          {details.length ? ` · ${details.join(" · ")}` : ""}
+        </div>
+      </Link>
     </li>
   );
 }
