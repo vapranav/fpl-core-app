@@ -2,11 +2,13 @@
 
 import logging
 import time
+from datetime import date
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import asc, case, desc, func, select
+from sqlalchemy import asc, case, desc, exists, func, select
 from sqlalchemy.orm import Session
 
 from . import h2h, h2h_points
@@ -1692,6 +1694,68 @@ def head_to_head(
         "summary": {"played": len(matches), **summary},
         "source": "football-data.co.uk",
     }
+
+
+def _match_insights(db: Session, season: str, facts: dict, home: int, away: int) -> dict | None:
+    """Join only the same finished league match, never a cup tie or reverse fixture."""
+    m = db.scalar(
+        select(Match).where(
+            Match.season == season,
+            Match.finished,
+            Match.gameweek.is_not(None),
+            Match.home_team == home,
+            Match.away_team == away,
+            func.date(Match.kickoff_time) == facts["date"],
+            Match.home_score == facts["home_score"],
+            Match.away_score == facts["away_score"],
+        )
+    )
+    if m is None:
+        return None
+    has_timeline = any(
+        db.scalar(select(exists().where(model.season == season, model.match_id == m.match_id)))
+        for model in (Shot, Momentum, XgByMinute)
+    )
+    return {
+        "season": season,
+        "gameweek": m.gameweek,
+        "timeline_id": m.match_id if has_timeline else None,
+        "home_possession": m.home_possession,
+        "away_possession": m.away_possession,
+        "home_xg": m.home_expected_goals_xg,
+        "away_xg": m.away_expected_goals_xg,
+        "home_big_chances": m.home_big_chances,
+        "away_big_chances": m.away_big_chances,
+    }
+
+
+@api.get("/h2h/match")
+def historical_match_facts(
+    season: int,
+    division: Literal["E0", "E1"],
+    date: date,
+    home: str,
+    away: str,
+    db: Session = Depends(get_db),
+):
+    """Look up one historical league fixture independently of the latest six meetings."""
+    try:
+        match = h2h.match_facts(season, division, date, home, away)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "match facts source unavailable") from e
+    if match is None:
+        raise HTTPException(404, "match not found")
+    # Badge codes are stable across seasons, even for clubs since relegated.
+    codes = {
+        h2h.fd_name(name): code
+        for name, code in db.execute(select(Team.name, Team.code).distinct())
+        if name
+    }
+    home_code, away_code = codes.get(home), codes.get(away)
+    insights = None
+    if division == "E0" and home_code is not None and away_code is not None:
+        insights = _match_insights(db, f"{season}-{season + 1}", match, home_code, away_code)
+    return {**match, "home_code": home_code, "away_code": away_code, "insights": insights}
 
 
 @api.get("/h2h/players")

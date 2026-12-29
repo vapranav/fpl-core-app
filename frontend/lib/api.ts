@@ -1029,7 +1029,8 @@ export interface H2HSide {
   short_name: string;
 }
 
-export interface H2HMatch {
+export interface MatchFacts {
+  division: "E0" | "E1";
   date: string; // ISO date
   season: string; // "2025-26"
   competition: string;
@@ -1043,9 +1044,40 @@ export interface H2HMatch {
   away_shots: number | null;
   home_shots_on_target: number | null;
   away_shots_on_target: number | null;
+  home_corners: number | null;
+  away_corners: number | null;
+  home_fouls: number | null;
+  away_fouls: number | null;
+  home_yellow: number | null;
+  away_yellow: number | null;
   home_red: number | null;
   away_red: number | null;
   referee: string | null;
+}
+
+export interface HistoricalMatch extends MatchFacts {
+  home_code: number | null;
+  away_code: number | null;
+  insights: {
+    season: string;
+    gameweek: number;
+    timeline_id: string | null;
+    home_possession: number | null;
+    away_possession: number | null;
+    home_xg: number | null;
+    away_xg: number | null;
+    home_big_chances: number | null;
+    away_big_chances: number | null;
+  } | null;
+}
+
+export function getMatchFacts(
+  query: URLSearchParams,
+): Promise<HistoricalMatch> {
+  return getLive(`/api/h2h/match?${query}`);
+}
+
+export interface H2HMatch extends MatchFacts {
   team_is_home: boolean; // from the clicked team's side
   result: "W" | "D" | "L";
 }
