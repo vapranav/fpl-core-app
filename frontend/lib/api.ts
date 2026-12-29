@@ -325,9 +325,15 @@ export interface Differential {
   fixture_ease: number;
   score: number;
   next_fixtures: NextFixture[];
+  status: string | null;
+  news: string;
+  suspension_risk: boolean | null;
 }
 
 export interface DifferentialsResponse {
+  fetched_at: string | null;
+  snapshot_gw: number | null;
+  fixtures_available: boolean;
   season: string;
   max_ownership: number;
   league_avg_elo: number;
@@ -342,7 +348,7 @@ export function getDifferentials(q: {
 }): Promise<DifferentialsResponse> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) if (v) qs.set(k, v);
-  return get(`/api/differentials?${qs.toString()}`);
+  return getLive(`/api/differentials?${qs.toString()}`);
 }
 
 // ---- rotation risk -----------------------------------------------------------

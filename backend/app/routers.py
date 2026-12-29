@@ -14,6 +14,13 @@ from .awards import Member, build_awards, build_facts, with_changes
 from .compare import build_player
 from .config import settings
 from .db import get_db
+from .differentials import (
+    live_fixtures,
+    live_players,
+    rank_players,
+    snapshot_fixtures,
+    snapshot_players,
+)
 from .etl import refresh
 from .expected_snapshot import review_gameweek, season_of, snapshot_events
 from .fdr import build_fdr, player_fixtures
@@ -542,111 +549,47 @@ def differentials(
     where ease = (league mean Elo - mean Elo of next 3 opponents) / 100.
     Players need >= 270 minutes played (per-90 stats are noise below that).
     """
+    # A requested archive must never pick up this season's player ids or flags.
+    start = h2h.current_season_start()
+    if season is None or season == f"{start}-{start + 1}":
+        try:
+            fetched_at, boot = get_bootstrap()
+            current = season_of(boot["events"])
+            if current and (season is None or season == current) and boot["elements"]:
+                candidates = live_players(boot)
+                try:
+                    schedule = get_fixtures()
+                    runs = live_fixtures(boot, schedule)
+                except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+                    logging.getLogger("fpl.differentials").warning("Fixtures unavailable: %s", e)
+                    schedule, runs = [], {}
+                return {
+                    "season": current,
+                    "fetched_at": fetched_at,
+                    "snapshot_gw": None,
+                    "fixtures_available": bool(schedule),
+                    **rank_players(
+                        candidates, runs, _current_elos(db, current), max_ownership, position, limit
+                    ),
+                }
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+            logging.getLogger("fpl.differentials").warning("Live stats unavailable: %s", e)
+
     season = _season(db, season)
     gw = _latest_gw(db, season)
-
-    # teams.elo and future-fixture elos are often NULL: derive current Elo
-    # per team from their most recent finished match instead
-    elo_by_team: dict[int, float] = {}
-    recent = db.scalars(
-        select(Match)
-        .where(Match.season == season, Match.finished == True)  # noqa: E712
-        .order_by(Match.kickoff_time.desc())
-    ).all()
-    for m in recent:
-        if m.home_team is not None and m.home_team_elo is not None:
-            elo_by_team.setdefault(int(m.home_team), m.home_team_elo)
-        if m.away_team is not None and m.away_team_elo is not None:
-            elo_by_team.setdefault(int(m.away_team), m.away_team_elo)
-    avg_elo = sum(elo_by_team.values()) / len(elo_by_team) if elo_by_team else 1800.0
-
-    fixtures = db.scalars(
-        select(Fixture)
-        .where(
-            Fixture.season == season,
-            Fixture.finished == False,  # noqa: E712
-            Fixture.match_id.like("%prem%"),
-        )
-        .order_by(Fixture.kickoff_time)
-    ).all()
-    team_names = dict(db.execute(select(Team.code, Team.name).where(Team.season == season)).all())
-    by_team: dict[int, list[Fixture]] = {}
-    for f in fixtures:
-        for code in (f.home_team, f.away_team):
-            if code is not None:
-                by_team.setdefault(int(code), []).append(f)
-
-    q = (
-        select(Player, PlayerStats)
-        .join(
-            PlayerStats,
-            (PlayerStats.season == Player.season)
-            & (PlayerStats.id == Player.player_id)
-            & (PlayerStats.gw == gw),
-        )
-        .where(
-            Player.season == season,
-            PlayerStats.selected_by_percent <= max_ownership,
-            # ~3 full matches: below this, per-90 stats are noise
-            func.coalesce(PlayerStats.minutes, 0) >= 270,
-        )
-    )
-    if position:
-        q = q.where(Player.position == position)
-
-    rows = []
-    for p, st in db.execute(q).all():
-        nxt = []
-        for f in by_team.get(p.team_code, [])[:3]:
-            home = int(f.home_team) == p.team_code if f.home_team is not None else False
-            opp_code = f.away_team if home else f.home_team
-            # prefer the fixture's own Elo; fall back to the latest-match value
-            opp_elo = (f.away_team_elo if home else f.home_team_elo) or (
-                elo_by_team.get(int(opp_code)) if opp_code is not None else None
-            )
-            nxt.append(
-                {
-                    "gw": f.gameweek,
-                    "home": home,
-                    "opp_code": int(opp_code) if opp_code is not None else None,
-                    "opp_name": team_names.get(int(opp_code)) if opp_code is not None else None,
-                    "opp_elo": opp_elo,
-                }
-            )
-        opp_elos = [n["opp_elo"] for n in nxt if n["opp_elo"] is not None]
-        ease = (avg_elo - sum(opp_elos) / len(opp_elos)) / 100 if opp_elos else 0.0
-        minutes = st.minutes or 0
-        xgi90 = (
-            ((st.expected_goals or 0) + (st.expected_assists or 0)) / minutes * 90
-            if minutes
-            else 0.0
-        )
-        score = (st.form or 0) + 2 * xgi90 + (st.points_per_game or 0) + ease
-        rows.append(
-            {
-                "player_id": p.player_id,
-                "web_name": p.web_name,
-                "team_code": p.team_code,
-                "team_name": team_names.get(p.team_code),
-                "position": p.position,
-                "photo_url": player_photo_url(p.player_code),
-                "ownership": st.selected_by_percent,
-                "form": st.form,
-                "points_per_game": st.points_per_game,
-                "xgi_per_90": round(xgi90, 2),
-                "fixture_ease": round(ease, 2),
-                "score": round(score, 2),
-                "next_fixtures": nxt,
-            }
-        )
-
-    rows.sort(key=lambda r: r["score"], reverse=True)
     return {
         "season": season,
-        "max_ownership": max_ownership,
-        "league_avg_elo": round(avg_elo, 1),
-        "total": len(rows),
-        "differentials": rows[:limit],
+        "fetched_at": None,
+        "snapshot_gw": gw,
+        "fixtures_available": True,
+        **rank_players(
+            snapshot_players(db, season, gw),
+            snapshot_fixtures(db, season, _upcoming_pl_by_team(db, season)),
+            _current_elos(db, season),
+            max_ownership,
+            position,
+            limit,
+        ),
     }
 
 
