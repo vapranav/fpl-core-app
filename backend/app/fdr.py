@@ -9,7 +9,25 @@ included).
 from typing import Any
 
 
-def build_fdr(boot: dict[str, Any], fixtures: list[dict[str, Any]]) -> dict[str, Any]:
+def elo_difficulty(team: float | None, opponent: float | None, home: bool) -> int | None:
+    """Bucket the venue-adjusted Elo gap from the selected team's perspective."""
+    if team is None or opponent is None:
+        return None
+    gap = opponent - team + (-60 if home else 60)
+    if gap >= 150:
+        return 5
+    if gap >= 50:
+        return 4
+    if gap <= -150:
+        return 1
+    if gap <= -50:
+        return 2
+    return 3
+
+
+def build_fdr(
+    boot: dict[str, Any], fixtures: list[dict[str, Any]], elos: dict[int, float]
+) -> dict[str, Any]:
     teams = {t["id"]: t for t in boot["teams"]}
     rows: dict[int, list[dict[str, Any]]] = {tid: [] for tid in teams}
     for fx in fixtures:
@@ -27,6 +45,9 @@ def build_fdr(boot: dict[str, Any], fixtures: list[dict[str, Any]]) -> dict[str,
                     "opponent_code": teams[opp]["code"],
                     "is_home": home,
                     "difficulty": fx["team_h_difficulty" if home else "team_a_difficulty"],
+                    "elo_difficulty": elo_difficulty(
+                        elos.get(teams[team]["code"]), elos.get(teams[opp]["code"]), home
+                    ),
                     "kickoff_time": fx.get("kickoff_time"),
                     "finished": bool(fx.get("finished")),
                 }

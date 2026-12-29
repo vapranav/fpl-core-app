@@ -986,6 +986,7 @@ export interface FdrFixture {
   opponent_code: number;
   is_home: boolean;
   difficulty: number; // 1 easiest – 5 hardest
+  elo_difficulty: number | null;
   kickoff_time: string | null;
   finished: boolean;
 }

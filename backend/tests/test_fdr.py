@@ -6,8 +6,10 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from app.fdr import build_fdr
+from app.db import SessionLocal
+from app.fdr import build_fdr, elo_difficulty
 from app.main import app
+from app.models import Match
 
 BOOT = {
     "teams": [
@@ -45,7 +47,7 @@ FIXTURES = [
 
 
 def test_build_fdr_groups_by_team():
-    body = build_fdr(BOOT, FIXTURES)
+    body = build_fdr(BOOT, FIXTURES, {})
     assert body["next_event"] == 2
     assert [t["short_name"] for t in body["teams"]] == ["ALF", "BET", "GAM"]
 
@@ -66,17 +68,51 @@ def test_build_fdr_groups_by_team():
 
 def test_next_event_falls_back_to_first_unfinished():
     boot = {**BOOT, "events": [{**e, "is_next": False} for e in BOOT["events"]]}
-    assert build_fdr(boot, [])["next_event"] == 2
+    assert build_fdr(boot, [], {})["next_event"] == 2
 
 
-def test_fdr_endpoint():
+def test_elo_difficulty_bands_and_venue():
+    for opponent, home_band in [(1710, 1), (1810, 2), (1820, 3), (1910, 4), (2010, 5)]:
+        assert elo_difficulty(1800, opponent, True) == home_band
+        assert elo_difficulty(opponent, 1800, False) == 6 - home_band
+    assert elo_difficulty(1800, None, True) is None
+
+
+def test_fdr_endpoint(clean_db):
+    with SessionLocal.begin() as db:
+        db.add_all(
+            [
+                Match(
+                    season="2025-2026",
+                    match_id="old",
+                    home_team=20,
+                    home_team_elo=1900,
+                    away_team=10,
+                    away_team_elo=1700,
+                    finished=True,
+                    kickoff_time=datetime(2026, 5, 1),
+                ),
+                Match(
+                    season="2026-2027",
+                    match_id="new",
+                    home_team=10,
+                    home_team_elo=1900,
+                    finished=True,
+                    kickoff_time=datetime(2026, 8, 1),
+                ),
+            ]
+        )
     with (
         mock.patch("app.routers.get_bootstrap", return_value=(datetime.now(UTC), BOOT)),
         mock.patch("app.routers.get_fixtures", return_value=FIXTURES),
     ):
         r = TestClient(app).get("/api/fdr")
     assert r.status_code == 200
-    assert len(r.json()["teams"]) == 3
+    alpha, beta, gamma = r.json()["teams"]
+    assert [f["elo_difficulty"] for f in alpha["fixtures"]] == [2, None, 4]
+    assert [f["elo_difficulty"] for f in beta["fixtures"]] == [4, 2]
+    assert gamma["fixtures"][0]["elo_difficulty"] is None
+    assert gamma["fixtures"][0]["difficulty"] == 5
 
 
 def test_fdr_upstream_failure_is_502():

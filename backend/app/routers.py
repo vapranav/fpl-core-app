@@ -1690,10 +1690,16 @@ def transfer_suggestions(entry_id: int, x_fpl_token: str | None = Header(None)):
 
 
 @api.get("/fdr")
-def fixture_difficulty():
-    """FPL's fixture difficulty rating for every team's fixtures this season."""
+def fixture_difficulty(db: Session = Depends(get_db)):
+    """Official and Elo-based difficulty for every fixture this season."""
     _, boot = _upstream(get_bootstrap)
-    return build_fdr(boot, _upstream(get_fixtures))
+    fixtures = _upstream(get_fixtures)
+    season = season_of(boot["events"])
+    elos = {}
+    if season:
+        start = int(season[:4])
+        elos = _current_elos(db, season, f"{start - 1}-{start}")
+    return build_fdr(boot, fixtures, elos)
 
 
 @api.get("/h2h")
@@ -1849,15 +1855,15 @@ def compare_players(
 # ---------------------------------------------------------------------------
 
 
-def _current_elos(db: Session, season: str) -> dict[int, float]:
+def _current_elos(db: Session, *seasons: str) -> dict[int, float]:
     """Elo per team from their most recent finished match (teams.elo and
     future-fixture elos are NULL this season)."""
     elos: dict[int, float] = {}
-    for m in db.scalars(
-        select(Match)
-        .where(Match.season == season, Match.finished)
+    for m in db.execute(
+        select(Match.home_team, Match.home_team_elo, Match.away_team, Match.away_team_elo)
+        .where(Match.season.in_(seasons), Match.finished)
         .order_by(Match.kickoff_time.desc())
-    ).all():
+    ):
         if m.home_team is not None and m.home_team_elo is not None:
             elos.setdefault(int(m.home_team), m.home_team_elo)
         if m.away_team is not None and m.away_team_elo is not None:

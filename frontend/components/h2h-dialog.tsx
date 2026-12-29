@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { LocalTime } from "@/components/local-time";
 import { PlayerPhoto } from "@/components/player-photo";
 import {
   badgeUrl,
@@ -25,7 +26,8 @@ type Load<T> =
   { status: "loading" } | { status: "error" } | { status: "ok"; data: T };
 
 function fmtDate(iso: string): string {
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    timeZone: "UTC",
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -40,10 +42,12 @@ function pair(a: number | null, b: number | null): string | null {
 export function H2HDialog({
   team,
   fixture,
+  difficulty,
   onClose,
 }: {
   team: FdrTeam;
   fixture: FdrFixture;
+  difficulty: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -68,16 +72,6 @@ export function H2HDialog({
       cancelled = true;
     };
   }, [team.id, fixture.opponent_id]);
-
-  const kickoff = fixture.kickoff_time
-    ? new Date(fixture.kickoff_time).toLocaleString("en-GB", {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : null;
 
   return (
     <dialog
@@ -107,9 +101,14 @@ export function H2HDialog({
               {fixture.opponent_short}
             </h2>
             <p className="text-muted mt-0.5 text-xs">
-              GW{fixture.event} · {fixture.is_home ? "Home" : "Away"} ·
-              difficulty {fixture.difficulty}
-              {kickoff ? ` · ${kickoff}` : ""}
+              GW{fixture.event} · {fixture.is_home ? "Home" : "Away"} ·{" "}
+              {difficulty}
+              {fixture.kickoff_time && (
+                <>
+                  {" · "}
+                  <LocalTime iso={fixture.kickoff_time} />
+                </>
+              )}
             </p>
           </div>
           <button
